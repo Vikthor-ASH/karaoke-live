@@ -122,6 +122,7 @@ else {
       if (!ok && !known) {
         const gone = await cmd({ type: '' }).then(() => false, (e) => e.status === 404 || e.status === 403);
         if (gone) { conn.stop(); store.del('gazda'); empty('Camera nu mai există', 'Deschide alta din pagina principală.'); }
+        else empty('Nu mă pot conecta', 'Rețeaua blochează conexiunea în timp real. Reîncerc automat; încearcă și alt Wi-Fi.');
       }
     },
     onGone() { store.del('gazda'); player?.stopVideo?.(); started = false; state = null; empty('Camera s-a închis', 'Datele au fost șterse.'); },

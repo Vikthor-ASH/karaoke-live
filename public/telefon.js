@@ -27,7 +27,7 @@ function enter(c) {
       s.me ? render(s) : askDetails(s);
     },
     onStatus(ok) {
-      $('offline').hidden = ok || !seen;
+      $('offline').hidden = ok;
       if (!ok && !seen) checkRoom();
     },
     onGone() { store.del('m:' + c); store.del('ultima'); start('Camera s-a închis. Mulțumim că ai cântat!'); },
