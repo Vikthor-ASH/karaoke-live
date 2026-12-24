@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Karaoke Live</title>
+<meta name="description" content="Pune o melodie de pe YouTube, votează ordinea și află când urmezi.">
+<meta name="theme-color" content="#17131f">
+<link rel="icon" href="icon-192.png">
+<style>
+body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:16px;padding:24px;box-sizing:border-box;text-align:center;background:#17131f;color:#fbf3e4;font:18px/1.45 system-ui,sans-serif}
+h1{margin:0;font-size:2.4rem}p{margin:0;max-width:32ch}img{border-radius:22px}
+a{background:#ffd23f;color:#17131f;font-weight:700;padding:14px 22px;border-radius:8px;text-decoration:none}
+</style>
+</head>
+<body>
+<img src="icon-192.png" width="96" height="96" alt="">
+<h1>Karaoke Live</h1>
+<p>Pune o melodie de pe YouTube, votează ordinea și află când urmezi.</p>
+<a id="a" href="https://karaoke-live.vic95kid.workers.dev/">Deschide aplicația</a>
+<script>
+// Coada comună are nevoie de server, deci aplicația rulează pe Cloudflare; pagina asta duce acolo și păstrează codul camerei.
+const c = new URLSearchParams(location.search).get('c');
+const a = document.getElementById('a');
+if (/^[A-Z2-9]{5}$/i.test(c || '')) { a.href += '?c=' + c.toUpperCase(); location.replace(a.href); }
+</script>
+</body>
+</html>
