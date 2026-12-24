@@ -6,6 +6,9 @@
   // Valorile puse în panoul Cloudflare rămân după o publicare nouă.
   "keep_vars": true,
   "workers_dev": true,
+  "preview_urls": false,
+  // Amprenta publică a cheii APK-ului: cu ea, aplicația Android se deschide pe tot ecranul.
+  "vars": { "ANDROID_SHA256": "52:10:E6:4F:E0:2A:3C:F9:0B:9F:91:98:15:8A:97:82:45:90:0C:F4:A6:57:07:90:33:24:44:43:1A:91:B5:CB" },
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",

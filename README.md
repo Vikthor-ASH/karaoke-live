@@ -17,7 +17,7 @@ Fără alte setări, aplicația merge cu nume, vot și notificări, dar fără S
 ## Instalare
 
 - **iPhone:** deschide linkul în Safari → Distribuie → Adaugă la ecranul principal. Notificările merg de la iOS 16.4, doar din aplicația adăugată astfel.
-- **Android:** Actions → APK Android → Run workflow, cu adresa fără `https://`. Descarcă `karaoke-apk` și instalează-l. Telefonul are nevoie de Chrome. Pentru ecran complet, fără bara de adresă, pune amprenta afișată de rulare în variabila Cloudflare `ANDROID_SHA256`.
+- **Android:** Actions → APK Android → Run workflow, cu adresa fără `https://`. Descarcă `karaoke-apk` și instalează-l. Telefonul are nevoie de Chrome. Dacă se schimbă cheia APK-ului, pune amprenta afișată de rulare în `ANDROID_SHA256`, în `wrangler.jsonc`.
 
 ## SMS prin telefonul tău
 
