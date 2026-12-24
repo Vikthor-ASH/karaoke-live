@@ -15,6 +15,9 @@ Documentul complet: https://claude.ai/artifact/G9sdgRq2UNnw7kF3VhFUWt
 | FR-009 | Comenzi doar pentru gazdă | api |
 | FR-010 | `ACUM` prin SMS | api |
 | FR-011 | APK și aplicație pe iPhone | netestat pe telefoane reale |
+| FR-013 | Mai multe melodii odată: linkuri, căutare, „Ale mele” | api, ui |
+| FR-014 | Panou de gazdă pe telefon și calculator: pauză, următoarea, ordine, adăugare pentru altcineva | api, ui |
+| FR-015 | Funcționează și când WebSocket-ul este blocat | ui |
 | FR-012 | Conturi separate pentru localuri | amânat, vezi licențele |
 
 ## Decizii

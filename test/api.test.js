@@ -13,6 +13,7 @@ const VID = (i) => 'song' + String(i).padStart(7, '0');
 const url = (i) => `https://youtu.be/${VID(i)}`;
 const smsOut = [];
 let smsDown = false;
+let searches = 0;
 let fake;
 const procs = [];
 
@@ -24,6 +25,10 @@ before(async () => {
       if (v === VID(401)) return res.writeHead(401).end();
       if (v === VID(404)) return res.writeHead(404).end();
       return res.end(JSON.stringify({ title: 'Titlu ' + v }));
+    }
+    if (u.pathname === '/yt/search') {
+      searches += 1;
+      return res.end(JSON.stringify({ items: [{ id: { videoId: VID(1) }, snippet: { title: 'Rock &amp; &quot;Roll&quot; it&#39;s', channelTitle: 'Sing' } }] }));
     }
     let b = '';
     req.on('data', (d) => (b += d)).on('end', () => {
@@ -37,7 +42,7 @@ before(async () => {
   const f = `http://127.0.0.1:${fake.address().port}`;
   await Promise.all([
     start(8801, { OEMBED: f + '/oembed' }),
-    start(8802, { OEMBED: f + '/oembed', SMS_API: f + '/sms', SMS_USER: 'u', SMS_PASS: 'p', SMS_SIGNING_KEY: 'cheie', SMS_NUMBER: '0700000000', ADMIN_PIN: '4321' }),
+    start(8802, { OEMBED: f + '/oembed', SMS_API: f + '/sms', SMS_USER: 'u', SMS_PASS: 'p', SMS_SIGNING_KEY: 'cheie', SMS_NUMBER: '0700000000', ADMIN_PIN: '4321', YT_API_KEY: 'k', YT_API: f + '/yt' }),
   ]);
 });
 after(() => {
@@ -114,9 +119,58 @@ test('FR-003/004 refuzuri cu explicație și mai multe melodii de persoană', as
   assert.match((await add(401)).error, /nu permite/);
   assert.match((await add(404)).error, /nu există/);
   assert.equal((await A(r.p + 'add', { url: 'https://vimeo.com/1' }, t)).status, 400);
-  for (let i = 1; i <= 5; i++) assert.equal((await add(i)).status, 201);
-  assert.match((await add(6)).error, /cel mult 5/);
+  for (let i = 1; i <= 10; i++) assert.equal((await add(i)).status, 201);
+  assert.match((await add(11)).error, /cel mult 10/);
   assert.match((await add(1, await r.join('Dan'))).error, /numărul 1/);
+});
+
+test('FR-013 mai multe linkuri odată, cu motiv pentru fiecare refuz', async () => {
+  const r = await room();
+  const t = await r.join('Ana');
+  const a = await A(r.p + 'add', { url: [url(1), url(2), url(401), url(1), 'karaokeabcd', url(3)].join('\n') }, t);
+  assert.equal(a.status, 201);
+  assert.deepEqual(a.added.map((x) => x.vid), [VID(1), VID(2), VID(3)]);
+  assert.deepEqual(a.failed.map((x) => x.vid), [VID(401)]);
+  const b = await A(r.p + 'add', { url: `${url(1)} ${url(2)}` }, t);
+  assert.equal(b.status, 409);
+  assert.equal(b.failed.length, 2);
+});
+
+test('FR-014 gazda administrează: adaugă pentru altcineva, alege următoarea, pauză; invitatul nu poate', async () => {
+  const r = await room();
+  const ana = await r.join('Ana');
+  await A(r.p + 'add', { url: [1, 2, 3].map(url).join(' ') }, ana);
+  assert.equal((await A(r.p + 'add', { url: url(4), name: 'Bunica' }, r.hostToken)).status, 201);
+  assert.equal((await A(r.p + 'add', { url: url(5), name: 'Altcineva' }, ana)).status, 201);
+  const state = () => A(r.p + 'state', {}, r.hostToken);
+  await r.host({ type: 'advance', from: null });
+  await r.host({ type: 'next', n: 3 });
+  let s = await state();
+  assert.equal(s.queue[0].n, 3);
+  assert.equal(s.queue.filter((x) => x.status === 'next').length, 1);
+  assert.equal(s.queue.find((x) => x.n === 4).by, 'Bunica');
+  assert.equal(s.queue.find((x) => x.n === 5).by, 'Ana', 'invitatul nu poate semna ca altcineva');
+  await r.host({ type: 'pause', on: true });
+  assert.equal((await state()).paused, true);
+  await r.host({ type: 'advance', from: 1 });
+  s = await state();
+  assert.equal(s.paused, false);
+  assert.equal(s.playing.n, 3);
+  for (const type of ['pause', 'next']) assert.equal((await A(r.p + 'host', { type, n: 2, on: true }, ana)).status, 403);
+  const g = await A(r.p + 'state', {}, ana);
+  assert.equal(g.me.name, 'Ana');
+  assert.equal(g.members, undefined);
+  assert.equal((await A(r.p + 'search', { q: 'abba' })).status, 401);
+  assert.equal((await A(r.p + 'search', { q: 'abba' }, ana)).status, 409, 'fără cheie, căutarea este oprită');
+});
+
+test('căutarea YouTube folosește memoria și decodează titlurile', async () => {
+  const r = await S('rooms', { pin: '4321' });
+  const go = () => S(`rooms/${r.code}/search`, { q: 'ABBA' }, r.hostToken);
+  const a = await go();
+  assert.deepEqual(a.items, [{ vid: VID(1), title: 'Rock & "Roll" it\'s', channel: 'Sing' }]);
+  await go();
+  assert.equal(searches, 1);
 });
 
 test('FR-008 avansarea este o singură dată, iar următoarea melodie rămâne fixată', async () => {

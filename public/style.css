@@ -58,6 +58,26 @@ button:disabled { opacity: .55; cursor: default; }
 .mic { min-height: 40px; padding: 5px 10px; font-size: .88rem; }
 .stare { position: sticky; top: 0; z-index: 2; background: var(--rosu); color: var(--cerneala); font-weight: 700; padding: 8px 16px; text-align: center; }
 
+/* Meniul și panoul gazdei */
+.meniu { display: flex; gap: 4px; padding: 8px 10px; background: var(--panou); overflow-x: auto; }
+.meniu a { color: var(--stins); text-decoration: none; font-weight: 650; padding: 10px 12px; border-radius: 8px; white-space: nowrap; }
+.meniu a[aria-current] { color: var(--text); background: var(--fond); }
+textarea { width: 100%; padding: 10px 12px; font: inherit; color: var(--text); background: var(--fond); border: 1.5px solid var(--linie); border-radius: 8px; resize: vertical; }
+.file { display: flex; gap: 8px; flex-wrap: wrap; }
+.file button[aria-pressed=true] { background: var(--text); border-color: var(--text); color: var(--cerneala); }
+.alegeri { max-height: 420px; overflow-y: auto; }
+.alegeri label.bifa { align-items: center; padding: 6px; cursor: pointer; }
+.alegeri img { border-radius: 6px; flex: none; object-fit: cover; }
+.alegeri b { display: block; line-height: 1.3; overflow-wrap: anywhere; }
+.rezultat { display: grid; gap: 4px; }
+.panou-gazda { max-width: 1100px; margin: 0 auto; padding: 20px 16px 48px; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.panou-gazda > section { gap: 18px; }
+.bon .ce .rand { margin-top: 8px; }
+.ghid section { display: grid; gap: 8px; }
+.ghid ol, .ghid ul { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; }
+.comenzi { margin-top: auto; }
+@media (max-width: 800px) { .panou-gazda { grid-template-columns: minmax(0, 1fr); } }
+
 /* Ecranul mare */
 .sala { display: grid; grid-template-columns: minmax(0, 1fr) 380px; min-height: 100vh; }
 .scena { display: flex; flex-direction: column; padding: 20px; gap: 16px; min-width: 0; }
@@ -71,10 +91,13 @@ button:disabled { opacity: .55; cursor: default; }
 .lateral .bon { background: var(--fond); }
 .lateral .bon .nr { border-right-color: var(--panou); }
 .intra { display: grid; grid-template-columns: 132px 1fr; gap: 14px; align-items: center; }
-#qr { background: #fff; border-radius: 8px; padding: 8px; line-height: 0; }
-#qr svg { width: 100%; height: auto; }
+#qr, .qr { background: #fff; border-radius: 8px; padding: 8px; line-height: 0; }
+#qr svg, .qr svg { width: 100%; height: auto; }
 .codmare { font-size: 2.1rem; font-weight: 800; letter-spacing: .1em; color: var(--far); }
 details summary { cursor: pointer; font-weight: 700; min-height: 40px; display: flex; align-items: center; }
+details summary { justify-content: space-between; gap: 12px; }
+details summary::after { content: '+'; font-size: 1.4rem; line-height: 1; color: var(--far); }
+details[open] summary::after { content: '–'; }
 details[open] summary { margin-bottom: 10px; }
 @media (max-width: 900px) {
   .sala { grid-template-columns: 1fr; }

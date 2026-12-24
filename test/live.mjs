@@ -8,7 +8,7 @@ const post = async (path, body, token) => {
 const page = await fetch(base + '/');
 assert.equal(page.status, 200);
 assert.match(page.headers.get('content-security-policy') ?? '', /frame-src https:\/\/www\.youtube\.com/);
-for (const p of ['/ecran', '/telefon.js', '/manifest.webmanifest', '/confidentialitate']) assert.equal((await fetch(base + p)).status, 200, p);
+for (const p of ['/ecran', '/gazda', '/ajutor', '/adauga.js', '/telefon.js', '/manifest.webmanifest', '/confidentialitate']) assert.equal((await fetch(base + p)).status, 200, p);
 console.log('assetlinks:', (await (await fetch(base + '/.well-known/assetlinks.json')).json()).length);
 const cfg = await (await fetch(base + '/api/config')).json();
 console.log('config:', { sms: cfg.sms, pin: cfg.pin, push: Boolean(cfg.pushKey) });
@@ -27,6 +27,9 @@ try {
   console.log('YouTube:', s.status, s.title ?? s.error);
   assert.equal(s.status, 201);
   assert.equal((await post(p + 'add', { url: 'https://youtu.be/zzzzzzzzzzz' }, a.token)).status, 422);
+  const st = await post(p + 'state', {}, r.hostToken);
+  assert.equal(st.host, true);
+  assert.equal(st.queue.length, 1);
   const t = Date.now();
   await post(p + 'vote', { n: s.n, on: true }, a.token);
   while (state?.queue?.[0]?.votes !== 1) { assert.ok(Date.now() - t < 5000, 'votul nu a ajuns'); await new Promise((x) => setTimeout(x, 20)); }

@@ -8,6 +8,11 @@ export const smsEnabled = (env) =>
 
 const HOUR = 3600e3;
 
+/** YouTube trimite titlurile cu entități HTML (&amp;, &#39;). */
+const plain = (t) =>
+  String(t ?? '').replace(/&(?:#(\d+)|amp|quot|lt|gt);/g, (m, n) =>
+    n ? String.fromCodePoint(Number(n)) : { '&amp;': '&', '&quot;': '"', '&lt;': '<', '&gt;': '>' }[m]);
+
 export class Directory extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -76,6 +81,35 @@ export class Directory extends DurableObject {
       this.#set('stop:' + k, true, Date.now() + 365 * 24 * HOUR);
       this.sql.exec('DELETE FROM kv WHERE k = ?', 'room:' + k);
     } else this.sql.exec('DELETE FROM kv WHERE k = ?', 'stop:' + k);
+  }
+
+  /** Căutare YouTube cu cheia gratuită; aceeași căutare nu consumă de două ori în aceeași zi. */
+  async search(q) {
+    if (!this.env.YT_API_KEY) return { error: 'off' };
+    const k = 'yt:' + q.toLowerCase();
+    const cached = this.#get(k);
+    if (cached) return { items: cached };
+    const params = new URLSearchParams({
+      part: 'snippet', type: 'video', videoEmbeddable: 'true', videoSyndicated: 'true', maxResults: '20', q, key: this.env.YT_API_KEY,
+    });
+    try {
+      const res = await fetch(`${this.env.YT_API ?? 'https://www.googleapis.com/youtube/v3'}/search?${params}`, {
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) {
+        console.error('căutare YouTube, stare', res.status);
+        return { error: res.status === 403 || res.status === 429 ? 'quota' : 'failed' };
+      }
+      const items = ((await res.json()).items ?? [])
+        .filter((i) => i.id?.videoId)
+        .map((i) => ({ vid: i.id.videoId, title: plain(i.snippet.title).slice(0, 120), channel: plain(i.snippet.channelTitle).slice(0, 60) }));
+      this.#set(k, items, Date.now() + 24 * HOUR);
+      await this.#scheduleCleanup();
+      return { items };
+    } catch (e) {
+      console.error('căutare YouTube indisponibilă:', e?.name);
+      return { error: 'failed' };
+    }
   }
 
   /** Întoarce 'sent', 'stopped', 'limited', 'failed' sau 'off'. */

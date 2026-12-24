@@ -12,12 +12,19 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+<nav class="meniu"><a href="/?start" aria-current="page">Acasă</a><a href="/gazda">Gazdă</a><a href="/ajutor">Ajutor</a></nav>
 <div id="offline" class="stare" role="status" hidden>Conexiune pierdută. Se reface…</div>
 <main class="telefon">
+
+  <p id="asteapta" role="status">Se conectează…</p>
 
   <section id="start" class="stiva" hidden>
     <h1>Karaoke Live</h1>
     <p id="mesaj" class="eroare" role="alert"></p>
+    <div id="ca-gazda" class="panou stiva" hidden>
+      <h2 id="ca-gazda-t"></h2>
+      <div class="rand"><a class="buton tare" href="/gazda">Panoul gazdei</a><a class="buton" href="/ecran">Ecranul mare</a></div>
+    </div>
     <form id="intra" class="panou stiva">
       <h2>Intră într-o cameră</h2>
       <label>Codul de pe ecranul mare
@@ -66,21 +73,8 @@
     <button id="notif" hidden>Anunță-mă când îmi vine rândul</button>
     <p id="notif-e" class="stins" role="status" hidden></p>
 
-    <form id="adauga" class="panou stiva">
-      <h2>Pune o melodie</h2>
-      <label>Link YouTube <input id="link" type="text" inputmode="url" autocomplete="off" placeholder="https://youtu.be/…" required></label>
-      <div class="rand">
-        <button class="tare">Pune în coadă</button>
-      </div>
-      <p id="adauga-e" class="eroare" role="status"></p>
-      <details><summary>Nu ai linkul?</summary>
-        <div class="stiva">
-          <label>Melodia sau artistul <input id="cauta" autocomplete="off"></label>
-          <button type="button" id="cauta-b">Caută varianta karaoke pe YouTube</button>
-          <p class="stins">Pe YouTube apasă Distribuie, copiază linkul și lipește-l aici.</p>
-        </div>
-      </details>
-    </form>
+    <div id="adauga" class="panou stiva"></div>
+    <p id="coada-e" class="eroare" role="alert"></p>
 
     <div class="stiva">
       <h2 id="coada-t">Urmează</h2>

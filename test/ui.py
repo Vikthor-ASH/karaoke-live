@@ -22,7 +22,7 @@ v = dict(OEMBED=F + '/o', SMS_API=F, SMS_USER='u', SMS_PASS='p', SMS_SIGNING_KEY
 proc = subprocess.Popen(['npx', 'wrangler', 'dev', '--port', '8811', '--inspector-port', '8911', '--persist-to', tempfile.mkdtemp()] + [x for k, w in v.items() for x in ('--var', f'{k}:{w}')],
                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, env={**os.environ, 'CI': '1', 'WRANGLER_SEND_METRICS': 'false'})
 YT = '''window.YT={PlayerState:{ENDED:0},Player:class{constructor(i,o){this.o=o;window.fake=this;this.log=[];setTimeout(()=>o.events.onReady(),20)}
-loadVideoById(v){this.log.push(v);if(v==='eeeeeeeeeee')setTimeout(()=>this.o.events.onError({data:150}),50)}stopVideo(){}end(){this.o.events.onStateChange({data:0})}}};onYouTubeIframeAPIReady();'''
+loadVideoById(v){this.log.push(v);if(v==='eeeeeeeeeee')setTimeout(()=>this.o.events.onError({data:150}),50)}stopVideo(){}pauseVideo(){this.log.push('pauza')}playVideo(){this.log.push('continua')}end(){this.o.events.onStateChange({data:0})}}};onYouTubeIframeAPIReady();'''
 try:
     for _ in range(120):
         try: urllib.request.urlopen(BASE + '/api/health'); break
@@ -57,8 +57,8 @@ try:
             pg.wait_for_selector('#camera:visible'); return pg
         ana, dan = phone('Ana', '0711111111'), phone('Dan', '0722222222')
         def add(pg, vid):
-            pg.fill('#link', 'https://youtu.be/' + vid); pg.click('text=Pune în coadă'); pg.wait_for_selector('#adauga-e.bine')
-        add(ana, 'aaaaaaaaaaa'); add(ana, 'bbbbbbbbbbb'); add(dan, 'ccccccccccc'); add(dan, 'eeeeeeeeeee')
+            pg.fill('#linkuri', '\n'.join('https://youtu.be/' + v for v in vid.split())); pg.click('#trimite'); pg.wait_for_selector('.rezultat .bine')
+        add(ana, 'aaaaaaaaaaa bbbbbbbbbbb'); add(dan, 'ccccccccccc'); add(dan, 'eeeeeeeeeee')
         host.click('#porneste'); until(host, "window.fake?.log.at(-1)==='aaaaaaaaaaa'")
         dan.wait_for_selector('#urmezi:visible')
         ana.locator('.vot').nth(1).click(); ana.wait_for_selector('.vot[aria-pressed=true]')
@@ -75,15 +75,38 @@ try:
             host.evaluate('fake.end()')
         assert 'eeeeeeeeeee' in host.evaluate('fake.log')
         host.wait_for_selector('#gol:visible'); add(dan, 'ddddddddddd'); until(host, "window.fake?.log.at(-1)==='ddddddddddd'")
-        # conexiune pierdută și refăcută
-        ana.context.set_offline(True); ana.context.set_offline(False)
-        host.click('summary'); host.wait_for_selector('#oameni li'); host.screenshot(path=f'{OUT}/4-gazda.png', full_page=True)
-        host.on('dialog', lambda d: d.accept()); host.click('#inchide'); ana.wait_for_selector('#start:visible')
+        # panoul gazdei de pe telefon, prin linkul de administrare
+        pc = host.context.new_page(); pc.set_default_timeout(8000); pc.goto(BASE + '/gazda'); pc.wait_for_selector('#panou:visible')
+        g = host.evaluate("JSON.parse(localStorage.getItem('karaoke:gazda'))")
+        tel = page(390, 844, is_mobile=True, has_touch=True); tel.goto(f"{BASE}/gazda#{g['code']}.{g['token']}"); tel.wait_for_selector('#panou:visible')
+        assert '#' not in tel.url
+        tel.fill('#pentru', 'Bunica'); add(tel, 'fffffffffff ggggggggggg')
+        tel.click('#pauza'); until(host, "window.fake.log.at(-1)==='pauza'"); tel.click('#pauza'); until(host, "window.fake.log.at(-1)==='continua'")
+        tel.locator('text=Pune următoarea').last.click(); tel.wait_for_timeout(400)
+        assert 'ggggggggggg' in tel.locator('.bon').first.inner_text()
+        tel.screenshot(path=f'{OUT}/5-gazda-telefon.png', full_page=True); pc.set_viewport_size({'width': 1280, 'height': 860}); pc.screenshot(path=f'{OUT}/4-gazda.png', full_page=True)
+        tel.click('#sari'); until(host, "window.fake.log.at(-1)==='ggggggggggg'")
+        # „Ale mele”: alege din nou melodii vechi
+        dan.click('text=Ale mele'); dan.locator('.alegeri input').nth(0).check(); dan.locator('.alegeri input').nth(1).check()
+        assert '2 melodii' in dan.inner_text('#trimite'); dan.screenshot(path=f'{OUT}/6-alemele.png', full_page=True); dan.click('#trimite'); dan.wait_for_selector('.rezultat .bine')
+        # WebSocket blocat (extensie, rețea de firmă): totul merge prin cereri obișnuite
+        for mode in ('class{constructor(){this.readyState=0}close(){}send(){}}', 'class{constructor(){this.readyState=3;setTimeout(()=>this.onclose({code:1006}))}close(){}send(){}}'):
+            b2 = page(1366, 768); b2.add_init_script(f'window.WebSocket={mode}')
+            b2.goto(f"{BASE}/ecran#{g['code']}.{g['token']}"); b2.wait_for_selector('#porneste:visible')
+            b3 = page(390, 844); b3.add_init_script(f'window.WebSocket={mode}'); b3.goto(f'{BASE}/?c={code}'); b3.wait_for_selector('#inscriere:visible')
+            assert not b3.is_visible('#offline')
+            b3.fill('#nume', 'Blocat'); b3.fill('#telefon', '07333333' + ('33' if 'readyState=0' in mode else '34')); b3.check('#acord'); b3.click('#date button'); b3.wait_for_selector('#verifica:visible')
+            b3.fill('#otp', sms[-1]['textMessage']['text'].split('este ')[1][:6]); b3.click('#verifica button.tare'); b3.wait_for_selector('#camera:visible')
+            n = b3.locator('.vot[aria-pressed=true]').count(); b3.locator('.vot').first.click(); until(b3, f"document.querySelectorAll('.vot[aria-pressed=true]').length==={n + 1}")
+            b2.close(); b3.close()
+        pc.goto(BASE + '/ajutor'); pc.screenshot(path=f'{OUT}/7-ajutor.png'); pc.goto(BASE + '/?start'); pc.wait_for_selector('#ca-gazda:visible')
+        assert tel.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'derulare laterală'
+        tel.on('dialog', lambda d: d.accept()); tel.click('#inchide'); ana.wait_for_selector('#start:visible'); host.wait_for_selector('text=Camera s-a închis')
         assert 'închis' in ana.inner_text('#mesaj')
         bad = page(390, 844); bad.goto(BASE); bad.fill('#cod', 'ZZZZZ'); bad.click('#intra button'); bad.wait_for_selector('text=Nu există o cameră')
         for pg in (ana, bad):
             assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'derulare laterală'
-        errs = [e for e in errs if 'WebSocket' not in e]
+        errs = [e for e in errs if 'WebSocket' not in e and 'ERR_NAME_NOT_RESOLVED' not in e]  # miniaturile YouTube lipsesc offline
         assert not errs, errs
         turns = [m['textMessage']['text'] for m in sms if 'karaoke:' in m['textMessage']['text']]
         print('OK', len(sms), 'SMS;', turns)

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Panoul gazdei · Karaoke Live</title>
+<meta name="theme-color" content="#17131f">
+<link rel="icon" href="/icon-192.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<nav class="meniu"><a href="/?start">Acasă</a><a href="/gazda" aria-current="page">Gazdă</a><a href="/ajutor">Ajutor</a></nav>
+<div id="offline" class="stare" role="status" hidden>Conexiune pierdută. Se reface…</div>
+<main class="telefon" id="fara"><h1 id="fara-t">Se conectează…</h1><p id="fara-d" class="stins"></p><a id="fara-a" class="buton tare" href="/?start" hidden>Deschide o cameră</a></main>
+<main class="panou-gazda" id="panou" hidden>
+  <section class="stiva">
+    <div><h1 id="nume"></h1><p class="stins">Camera <b id="cod"></b> · <span id="cati"></span></p></div>
+    <p id="alerta" class="eroare" role="alert"></p>
+    <div class="panou acum stiva">
+      <div><span class="stins">Se cântă acum</span><strong id="acum-t"></strong><span id="acum-c" class="stins"></span></div>
+      <div class="rand"><button id="pauza">Pauză</button><button id="sari" class="tare">Următoarea melodie</button></div>
+      <p id="ecran-info" class="stins">Sunetul și videoclipul sunt pe <a href="/ecran" target="_blank">ecranul mare</a>. Acolo apeși o dată „Pornește karaoke”.</p>
+    </div>
+    <div class="stiva"><h2 id="coada-t"></h2><ol id="coada" class="coada"></ol></div>
+  </section>
+  <section class="stiva">
+    <div id="adauga" class="panou stiva"></div>
+    <details class="panou"><summary>Invită și administrează de pe alt dispozitiv</summary>
+      <div class="stiva">
+        <div class="intra"><div id="qr-i" class="qr"></div><div><b>Pentru invitați</b><p class="stins">Pot pune melodii și vota.</p><button id="cp-i" class="mic">Copiază linkul</button></div></div>
+        <button id="arata">Arată codul pentru administrare</button>
+        <div id="admin" class="intra" hidden><div id="qr-g" class="qr"></div><div><b>Pentru gazdă</b><p class="stins">Cine îl scanează poate administra camera. Nu-l lăsa la vedere.</p><button id="cp-g" class="mic">Copiază linkul</button></div></div>
+      </div>
+    </details>
+    <details class="panou"><summary>Reguli</summary>
+      <form id="reguli" class="stiva">
+        <label>Un punct la câte minute de așteptare <input name="waitMinutes" type="number" min="1" max="120" required></label>
+        <label>Puncte scăzute cui a cântat recent <input name="recentPenalty" type="number" min="0" max="50" required></label>
+        <label>„Recent” înseamnă ultimele … melodii <input name="recentSongs" type="number" min="0" max="20" required></label>
+        <label>Melodii în așteptare de persoană <input name="maxPending" type="number" min="1" max="20" required></label>
+        <button>Salvează regulile</button><p id="reguli-e" role="status"></p>
+      </form>
+    </details>
+    <details class="panou"><summary>Participanți</summary><ul id="oameni" class="coada"></ul></details>
+    <button id="inchide">Închide camera și șterge datele</button>
+  </section>
+</main>
+<script src="/vendor/qrcode.js"></script>
+<script type="module" src="/gazda.js"></script>
+</body>
+</html>

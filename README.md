@@ -39,6 +39,14 @@ Comenzi: `VOT 12`, `VOT ABCDE 12` (cine nu a intrat în cameră), `ACUM`, `STOP`
 
 Limite: 300 de SMS-uri trimise pe zi (`SMS_DAILY_MAX`), doar către mobile din România (`SMS_PREFIXES`, implicit `+407`). SMS-urile se consumă din abonamentul SIM-ului. Dacă telefonul se oprește, aplicația nu știe imediat; ecranul avertizează doar când serviciul de SMS refuză mesajul.
 
+## Căutare în aplicație (opțional, gratuit)
+
+Fără cheie, „Caută” deschide YouTube și lipești linkurile. Cu o cheie YouTube Data API v3 (Google Cloud Console, fără card), rezultatele apar în aplicație și se bifează mai multe odată. Pune cheia în Cloudflare ca **Secret** `YT_API_KEY`. Limita implicită este de 100 de căutări pe zi.
+
+## Pagini
+
+`/` invitați · `/ecran` ecranul mare · `/gazda` panoul gazdei, pe telefon sau calculator · `/ajutor` cum funcționează
+
 ## Dezvoltare
 
 ```

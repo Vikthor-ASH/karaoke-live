@@ -1,6 +1,6 @@
 // Reguli pure, fără rețea și fără stocare. Fiecare regulă există doar aici.
 
-export const DEFAULT_CFG = { waitMinutes: 10, recentPenalty: 5, recentSongs: 3, maxPending: 5 };
+export const DEFAULT_CFG = { waitMinutes: 10, recentPenalty: 5, recentSongs: 3, maxPending: 10 };
 
 const ID = /^[A-Za-z0-9_-]{11}$/;
 
@@ -25,6 +25,14 @@ export function parseYouTubeId(input) {
   else if (parts[0] === 'watch') id = url.searchParams.get('v');
   else if (['shorts', 'embed', 'live', 'v'].includes(parts[0])) id = parts[1];
   return id && ID.test(id) ? id : null;
+}
+
+/** Toate videoclipurile dintr-un text cu unul sau mai multe linkuri, fără dubluri. */
+export function parseYouTubeIds(input, max = 20) {
+  const text = String(input ?? '').trim();
+  // Un cuvânt oarecare de 11 litere nu este un ID; fără link se acceptă doar ID-ul singur.
+  const parts = ID.test(text) ? [text] : text.split(/[\s,;]+/).filter((x) => /youtu/i.test(x));
+  return [...new Set(parts.map(parseYouTubeId).filter(Boolean))].slice(0, max);
 }
 
 /** Aduce un număr la forma +40...; întoarce null dacă nu e un mobil acceptat. */

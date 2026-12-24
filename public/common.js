@@ -34,36 +34,85 @@ export async function api(path, body, token) {
   return data;
 }
 
-/** Conexiune care se reface singură. Întoarce o funcție de trimitere. */
+/**
+ * Starea camerei în timp real. Dacă WebSocket-ul este blocat (extensii, rețele de firmă),
+ * trece singură pe cereri obișnuite la câteva secunde.
+ */
 export function live(code, token, { onState, onStatus, onGone }) {
-  let ws, wait = 500, stopped = false, timer, alive;
-  const open = () => {
-    ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/rooms/${code}/ws`);
-    ws.onopen = () => {
-      wait = 500;
-      ws.send(JSON.stringify({ token: token ?? '' }));
+  let ws = null, wait = 500, stopped = false, retry, alive, watchdog, poller, direct = false;
+  const finish = () => { stopped = true; clearTimeout(retry); clearTimeout(watchdog); clearInterval(poller); clearInterval(alive); ws?.close(); };
+  const gone = () => { if (!stopped) { finish(); onGone(); } };
+  const poll = async (force) => {
+    if (stopped || document.hidden || (direct && !force)) return;
+    try {
+      const s = await api(`rooms/${code}/state`, {}, token);
+      if (stopped || (direct && !force)) return;
       onStatus(true);
+      onState(s);
+    } catch (e) {
+      if (e.status === 404) gone(); else if (!stopped && !direct) onStatus(false);
+    }
+  };
+  const startPolling = () => { if (!poller && !stopped) { poll(); poller = setInterval(() => poll(), 4000); } };
+  const stopPolling = () => { clearInterval(poller); poller = null; };
+  const open = () => {
+    let mine;
+    try { mine = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/rooms/${code}/ws`); } catch { return startPolling(); }
+    ws = mine;
+    clearTimeout(watchdog);
+    watchdog = setTimeout(() => { if (!direct) startPolling(); }, 2500);
+    mine.onopen = () => {
+      mine.send(JSON.stringify({ token: token ?? '' }));
       clearInterval(alive);
-      alive = setInterval(() => ws.readyState === 1 && ws.send('ping'), 45000);
+      alive = setInterval(() => mine.readyState === 1 && mine.send('ping'), 45000);
     };
-    ws.onmessage = (e) => { if (e.data !== 'pong') onState(JSON.parse(e.data)); };
-    ws.onclose = async (e) => {
+    mine.onmessage = (e) => {
+      if (stopped || e.data === 'pong') return;
+      direct = true; wait = 500; stopPolling(); clearTimeout(watchdog);
+      onStatus(true);
+      onState(JSON.parse(e.data));
+    };
+    mine.onclose = (e) => {
+      if (stopped || ws !== mine) return;
       clearInterval(alive);
-      if (stopped) return;
-      if (e.code === 4004) { stopped = true; return onGone(); }
-      onStatus(false);
-      timer = setTimeout(open, wait);
-      wait = Math.min(wait * 2, 10000);
+      if (e.code === 4004) return gone();
+      direct = false;
+      startPolling(); // spune imediat dacă serverul răspunde sau nu
+      retry = setTimeout(open, wait);
+      wait = Math.min(wait * 2, 60000);
     };
   };
   open();
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && !stopped && ws.readyState > 1) { clearTimeout(timer); open(); }
+    if (document.hidden || stopped) return;
+    if (ws && ws.readyState > 1) { clearTimeout(retry); open(); }
+    poll();
   });
-  return {
-    send: (m) => ws.readyState === 1 && ws.send(JSON.stringify(m)),
-    stop: () => { stopped = true; clearTimeout(timer); ws.close(); },
+  return { refresh: (force) => poll(force === true), send: (m) => ws?.readyState === 1 && ws.send(JSON.stringify(m)), stop: finish };
+}
+
+/** Camera administrată de pe acest dispozitiv. Cheia vine după # și nu ajunge la server în adresă. */
+export function hostSession() {
+  const m = location.hash.match(/^#([A-Z2-9]{5})\.([\w-]{20,})$/);
+  if (m) { store.set('gazda', { code: m[1], token: m[2] }); history.replaceState(null, '', location.pathname); }
+  return m ? { code: m[1], token: m[2] } : store.get('gazda');
+}
+
+/** Prima stare vine înainte ca serverul să recunoască gazda; dacă tot nu o recunoaște, cheia nu e bună. */
+export function hostOnly(render, conn, lost) {
+  let misses = 0;
+  return (s) => {
+    if (s.host) { misses = 0; return render(s); }
+    if (++misses < 3) setTimeout(() => conn().refresh(true), 700);
+    else { conn().stop(); lost(); }
   };
+}
+
+export function drawQr(node, text) {
+  const qr = qrcode(0, 'M');
+  qr.addData(text);
+  qr.make();
+  node.innerHTML = qr.createSvgTag({ scalable: true, margin: 0 });
 }
 
 /** Rulează acțiunea unui buton: îl blochează și arată eroarea lângă el. */

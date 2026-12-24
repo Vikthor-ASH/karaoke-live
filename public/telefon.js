@@ -1,7 +1,8 @@
 import { $, api, busy, el, live, plural, store } from './common.js';
+import { mountAdder } from './adauga.js';
 
-const show = (id) => ['start', 'inscriere', 'camera'].forEach((x) => ($(x).hidden = x !== id));
-let cfg = null, code = null, token = null, conn = null, phone = null, shared = '';
+const show = (id) => ['start', 'inscriere', 'camera', 'asteapta'].forEach((x) => ($(x).hidden = x !== id));
+let cfg = null, code = null, token = null, conn = null, phone = null, shared = '', adder = null, adderFor = null;
 const cleanCode = (v) => (/^[A-Z2-9]{5}$/.test((v ?? '').trim().toUpperCase()) ? v.trim().toUpperCase() : null);
 
 function start(message = '') {
@@ -10,6 +11,9 @@ function start(message = '') {
   $('offline').hidden = true;
   $('mesaj').textContent = message;
   history.replaceState(null, '', '/');
+  const g = store.get('gazda');
+  $('ca-gazda').hidden = !g;
+  $('ca-gazda-t').textContent = g ? `Administrezi camera ${g.code}` : '';
   show('start');
 }
 
@@ -19,30 +23,25 @@ function enter(c) {
   store.set('ultima', c);
   history.replaceState(null, '', '/?c=' + c);
   conn?.stop();
-  let seen = false;
-  conn = live(c, token, {
+  if ($('camera').hidden && $('inscriere').hidden) show('asteapta');
+  let blanks = 0;
+  const mine = live(c, token, {
     onState(s) {
-      seen = true;
-      if (token && !s.me) return; // prima stare vine înainte de identificare
-      s.me ? render(s) : askDetails(s);
+      if (conn !== mine) return;
+      if (s.me) return render(s);
+      // Prima stare vine înainte de identificare; dacă tot nu mă recunoaște, cheia nu mai este valabilă.
+      if (token && ++blanks < 3) return void setTimeout(() => mine.refresh(true), 700);
+      if (token) { store.del('m:' + c); token = null; }
+      askDetails(s);
     },
-    onStatus(ok) {
-      $('offline').hidden = ok;
-      if (!ok && !seen) checkRoom();
+    onStatus(ok) { $('offline').hidden = ok; },
+    onGone() {
+      const was = Boolean(token);
+      store.del('m:' + c); store.del('ultima');
+      start(was ? 'Camera s-a închis. Mulțumim că ai cântat!' : 'Nu există o cameră cu acest cod. Verifică ecranul mare.');
     },
-    onGone() { store.del('m:' + c); store.del('ultima'); start('Camera s-a închis. Mulțumim că ai cântat!'); },
   });
-  setTimeout(() => {
-    // Tokenul nu mai este valabil (de exemplu, camera a fost ștearsă și refăcută).
-    if (seen && token && code === c && $('camera').hidden) { store.del('m:' + c); enter(c); }
-  }, 5000);
-}
-
-async function checkRoom() {
-  try { await api(`rooms/${code}/join`, {}); } catch (e) {
-    if (e.status === 404) { store.del('ultima'); start('Nu există o cameră cu acest cod. Verifică ecranul mare.'); }
-    else if (e.status === 0) $('offline').hidden = false;
-  }
+  conn = mine;
 }
 
 function askDetails(s) {
@@ -109,13 +108,15 @@ function render(s) {
   $('sms-info').textContent = `Poți vota și prin SMS la ${s.smsNumber}: scrie VOT și numărul melodiei. ACUM îți spune ce se cântă.`;
   $('regula').textContent = `Contează voturile și așteptarea (1 punct la ${plural(s.cfg.waitMinutes, 'minut', 'minute')}). Cine a cântat recent coboară ${plural(s.cfg.recentPenalty, 'punct', 'puncte')}.`;
   $('coada').replaceChildren(...s.queue.map((x) => ticket(x, s.me.blocked)));
-  if (shared) { $('link').value = shared; shared = ''; $('adauga').scrollIntoView(); }
+  if (adderFor !== code + token) { adderFor = code + token; adder = mountAdder($('adauga'), { code, token, onDone: () => conn.refresh() }); }
+  adder.update(s);
+  if (shared) { adder.prefill(shared); shared = ''; }
   offerPush();
 }
 
 function ticket(x, blocked) {
   const info = [x.mine ? 'Tu' : x.by, x.status === 'next' ? 'urmează sigur' : plural(x.score, 'punct', 'puncte'), x.recent && x.status !== 'next' && 'a cântat recent'];
-  const act = (path, body) => (e) => busy(e.currentTarget, $('adauga-e'), () => api(`rooms/${code}/${path}`, body, token));
+  const act = (path, body) => (e) => busy(e.currentTarget, $('coada-e'), async () => { await api(`rooms/${code}/${path}`, body, token); conn.refresh(); });
   return el('li', { class: 'bon' + (x.status === 'next' ? ' fix' : '') },
     el('div', { class: 'nr' }, String(x.n)),
     el('div', { class: 'ce' }, el('b', {}, x.title), el('span', { class: 'stins' }, info.filter(Boolean).join(' · ')),
@@ -127,20 +128,7 @@ function ticket(x, blocked) {
     }, `▲ ${x.votes}`)));
 }
 
-$('adauga').onsubmit = (e) => {
-  e.preventDefault();
-  busy(e.submitter, $('adauga-e'), async () => {
-    const r = await api(`rooms/${code}/add`, { url: $('link').value }, token);
-    $('link').value = '';
-    $('adauga-e').className = 'bine';
-    $('adauga-e').textContent = `Ai numărul ${r.n}: ${r.title}`;
-  });
-};
-$('cauta-b').onclick = () => {
-  const q = $('cauta').value.trim();
-  window.open('https://www.youtube.com/results?search_query=' + encodeURIComponent((q + ' karaoke versuri').trim()), '_blank', 'noopener');
-};
-$('iesi').onclick = () => { if (confirm('Ieși din cameră? Melodiile tale rămân în coadă.')) { store.del('ultima'); start(); } };
+$('iesi').onclick = () => { if (confirm('Ieși din cameră? Melodiile tale rămân în coadă, iar cu același cod te întorci.')) { store.del('ultima'); start(); } };
 
 // ---- notificări ----
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -178,7 +166,7 @@ $('notif').onclick = (e) => busy(e.currentTarget, null, async () => {
 navigator.serviceWorker?.register('/sw.js').catch(() => {});
 const q = new URLSearchParams(location.search);
 shared = q.get('url') || q.get('text') || '';
-const first = cleanCode(q.get('c')) ?? cleanCode(store.get('ultima'));
+const first = cleanCode(q.get('c')) ?? (q.has('start') ? null : cleanCode(store.get('ultima')));
 api('config').then((c) => {
   cfg = c;
   $('pin-l').hidden = !c.pin;

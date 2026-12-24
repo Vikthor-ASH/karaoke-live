@@ -1,9 +1,6 @@
-import { $, api, busy, el, live, plural, store } from './common.js';
+import { $, api, busy, drawQr, el, hostOnly, hostSession, live, plural, store } from './common.js';
 
-// Linkul gazdei conține cheia după #, care nu ajunge niciodată la server în adresă.
-const m = location.hash.match(/^#([A-Z2-9]{5})\.([\w-]{20,})$/);
-if (m) { store.set('gazda', { code: m[1], token: m[2] }); history.replaceState(null, '', '/ecran'); }
-const host = m ? { code: m[1], token: m[2] } : store.get('gazda');
+const host = hostSession();
 const empty = (title, text = '', button = false) => {
   $('gol').hidden = false;
   $('gol-t').textContent = title;
@@ -11,13 +8,13 @@ const empty = (title, text = '', button = false) => {
   $('porneste').hidden = !button;
 };
 
-let state = null, player = null, started = false, shown = null, moving = false;
+let conn = null, held = false, state = null, player = null, started = false, shown = null, moving = false;
 const cmd = (body) => api(`rooms/${host.code}/host`, body, host.token);
 
 async function advance(failed = false) {
   if (moving) return;
   moving = true;
-  try { await cmd({ type: 'advance', from: state?.playing?.n ?? null, failed }); $('alerta').textContent = ''; }
+  try { await cmd({ type: 'advance', from: state?.playing?.n ?? null, failed }); $('alerta').textContent = ''; conn.refresh(); }
   catch (e) { $('alerta').textContent = e.message; setTimeout(sync, 3000); }
   finally { moving = false; }
 }
@@ -34,7 +31,9 @@ function sync() {
     return empty('Cine urmează?', 'Scanează codul și pune o melodie.');
   }
   $('gol').hidden = true;
-  if (shown !== p.n) { shown = p.n; player.loadVideoById(p.vid); }
+  if (shown !== p.n) { shown = p.n; held = false; player.loadVideoById(p.vid); }
+  // Pauza dată din panou ajunge aici; cea apăsată direct în player rămâne a playerului.
+  if (state.paused !== held) { held = state.paused; held ? player.pauseVideo() : player.playVideo(); }
 }
 
 const ERR = { 2: 'link greșit', 5: 'eroare de player', 100: 'videoclip șters sau privat', 101: 'autorul nu permite redarea aici', 150: 'autorul nu permite redarea aici' };
@@ -84,48 +83,26 @@ function render(s) {
   $('coada').replaceChildren(...s.queue.map((x) => el('li', { class: 'bon' + (x.status === 'next' ? ' fix' : '') },
     el('div', { class: 'nr' }, String(x.n)),
     el('div', { class: 'ce' }, el('b', {}, x.title), el('span', { class: 'stins' }, `${x.by} · ${plural(x.votes, 'vot', 'voturi')}`)),
-    el('div', { class: 'fa' }, $('gazda').open && el('button', { class: 'mic', onclick: (e) => busy(e.currentTarget, $('alerta'), () => api(`rooms/${host.code}/remove`, { n: x.n }, host.token)) }, 'Scoate')))));
-  $('oameni').replaceChildren(...s.members.map((p) => el('li', { class: 'rand intins' }, el('span', {}, p.name),
-    el('button', { class: 'mic', onclick: (e) => busy(e.currentTarget, $('alerta'), () => cmd({ type: p.blocked ? 'unblock' : 'block', id: p.id })) }, p.blocked ? 'Deblochează' : 'Blochează'))));
+    )));
   $('sari').disabled = !s.playing;
-  if (!$('reguli').contains(document.activeElement)) for (const [k, v] of Object.entries(s.cfg)) $('reguli').elements[k].value = v;
+  $('pauza').disabled = !s.playing;
+  $('pauza').textContent = s.paused ? 'Continuă' : 'Pauză';
   sync();
 }
-$('gazda').ontoggle = () => state && render(state);
 $('sari').onclick = () => advance();
-$('copiaza').onclick = async (e) => {
-  await navigator.clipboard.writeText(`${location.origin}/ecran#${host.code}.${host.token}`);
-  e.target.textContent = 'Copiat. Nu-l da invitaților.';
-};
-$('reguli').onsubmit = (e) => {
-  e.preventDefault();
-  busy(e.submitter, $('reguli-e'), async () => {
-    await cmd({ type: 'cfg', cfg: Object.fromEntries(new FormData(e.target)) });
-    $('reguli-e').className = 'bine';
-    $('reguli-e').textContent = 'Reguli salvate.';
-  });
-};
-$('inchide').onclick = (e) => { if (confirm('Închizi camera? Coada, numele și numerele se șterg definitiv.')) busy(e.currentTarget, $('alerta'), () => cmd({ type: 'close' })); };
+$('pauza').onclick = (e) => busy(e.currentTarget, $('alerta'), async () => { await cmd({ type: 'pause', on: !state.paused }); conn.refresh(); });
 
 if (!host) empty('Nu ești gazda unei camere', 'Deschide o cameră din pagina principală.');
 else {
   $('cod').textContent = host.code;
-  const qr = qrcode(0, 'M');
-  qr.addData(`${location.origin}/?c=${host.code}`);
-  qr.make();
-  $('qr').innerHTML = qr.createSvgTag({ scalable: true, margin: 0 });
-  let known = false;
-  const conn = live(host.code, host.token, {
-    onState(s) { if (s.host) { known = true; render(s); } },
-    async onStatus(ok) {
-      $('offline').hidden = ok || !known;
-      if (!ok && !known) {
-        const gone = await cmd({ type: '' }).then(() => false, (e) => e.status === 404 || e.status === 403);
-        if (gone) { conn.stop(); store.del('gazda'); empty('Camera nu mai există', 'Deschide alta din pagina principală.'); }
-        else empty('Nu mă pot conecta', 'Rețeaua blochează conexiunea în timp real. Reîncerc automat; încearcă și alt Wi-Fi.');
-      }
+  drawQr($('qr'), `${location.origin}/?c=${host.code}`);
+  conn = live(host.code, host.token, {
+    onState: hostOnly(render, () => conn, () => { store.del('gazda'); empty('Nu mai administrezi camera', 'Deschide alta din pagina principală.'); }),
+    onStatus(ok) {
+      $('offline').hidden = ok;
+      if (!ok && !state) empty('Nu mă pot conecta', 'Verifică internetul. Reîncerc automat.');
     },
-    onGone() { store.del('gazda'); player?.stopVideo?.(); started = false; state = null; empty('Camera s-a închis', 'Datele au fost șterse.'); },
+    onGone() { store.del('gazda'); player?.stopVideo?.(); started = false; state = null; empty('Camera s-a închis', 'Deschide alta din pagina principală.'); },
   });
   setInterval(() => conn.send({ tick: 1 }), 60000);
 }

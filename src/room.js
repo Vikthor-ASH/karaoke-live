@@ -1,7 +1,7 @@
 // O cameră = un obiect. Toate modificările trec pe aici, deci există o singură coadă.
 import { DurableObject } from 'cloudflare:workers';
 import { smsEnabled } from './directory.js';
-import { DEFAULT_CFG, cleanName, mergeCfg, normalizePhone, orderedQueue, parseYouTubeId } from './logic.js';
+import { DEFAULT_CFG, cleanName, mergeCfg, normalizePhone, orderedQueue, parseYouTubeIds } from './logic.js';
 import { sendPush, validSubscription } from './push.js';
 import { HttpError, json, randomDigits, randomToken, readJson, respond, safeEqual, sha256 } from './util.js';
 
@@ -92,6 +92,8 @@ export class Room extends DurableObject {
         remove: (b) => this.#remove(b),
         push: (b) => this.#push(b),
         host: (b) => this.#host(b),
+        search: (b) => this.#search(b),
+        state: (b) => json(this.#view(b.who.member?.id ?? null, b.who.host)),
       };
       if (!Object.hasOwn(handlers, action)) throw new HttpError(404, 'Nu există.');
       const body = await readJson(req);
@@ -196,29 +198,67 @@ export class Room extends DurableObject {
     return json({ token }, 201);
   }
 
+  /** Una sau mai multe melodii. Gazda poate adăuga în numele altcuiva și nu are limită de persoană. */
   async #add(b) {
-    const m = this.#requireMember(b);
-    const vid = parseYouTubeId(b.url);
-    if (!vid) throw new HttpError(400, 'Lipește un link de YouTube către un videoclip.');
-    this.#checkCanAdd(m, vid);
-    const title = await this.#title(vid);
-    this.#checkCanAdd(m, vid); // între timp coada s-a putut schimba
-    const r = this.room;
-    r.seq += 1;
-    r.songs.push({ n: r.seq, vid, title, by: m.id, at: Date.now(), votes: [], status: 'queued', notified: false, playedAt: 0 });
-    this.#lockNext();
-    await this.#changed();
-    return json({ n: r.seq, title }, 201);
+    const host = b.who.host;
+    if (!host) this.#requireMember(b);
+    const vids = parseYouTubeIds(b.url);
+    if (!vids.length) throw new HttpError(400, 'Lipește unul sau mai multe linkuri de YouTube.');
+    const m = host ? this.#guest(cleanName(b.name) || 'Gazda') : b.who.member;
+    const found = await Promise.all(vids.map((vid) => this.#title(vid).then((title) => ({ vid, title }), (error) => ({ vid, error }))));
+    if (!this.room) throw new HttpError(404, 'Camera s-a închis.');
+    const added = [];
+    const failed = [];
+    for (const f of found) {
+      try {
+        if (f.error) throw f.error;
+        this.#checkCanAdd(m, f.vid, host);
+        this.room.seq += 1;
+        this.room.songs.push({ n: this.room.seq, vid: f.vid, title: f.title, by: m.id, at: Date.now(), votes: [], status: 'queued', notified: false, playedAt: 0 });
+        added.push({ n: this.room.seq, vid: f.vid, title: f.title });
+      } catch (e) {
+        if (!(e instanceof HttpError)) throw e;
+        failed.push({ vid: f.vid, title: f.title ?? null, error: e.message, status: e.status });
+      }
+    }
+    if (!added.length && failed.length === 1) throw new HttpError(failed[0].status, failed[0].error);
+    if (added.length) {
+      this.#lockNext();
+      await this.#changed();
+    }
+    return json({ added, failed, ...(added.length === 1 && { n: added[0].n, title: added[0].title }) }, added.length ? 201 : 409);
   }
 
-  #checkCanAdd(m, vid) {
-    if (!this.room) throw new HttpError(404, 'Camera s-a închis.');
+  /** Cineva fără telefon, adăugat de gazdă. */
+  #guest(name) {
+    const old = Object.values(this.room.members).find((x) => x.guest && x.name === name);
+    if (old) return old;
+    if (Object.keys(this.room.members).length >= MAX_MEMBERS) throw new HttpError(409, 'Camera este plină.');
+    const m = this.#newMember(name);
+    m.guest = true;
+    return m;
+  }
+
+  #checkCanAdd(m, vid, host) {
+    if (m.blocked) throw new HttpError(403, 'Persoana este blocată în această cameră.');
     const live = this.room.songs.filter(pending);
     const same = live.find((s) => s.vid === vid);
     if (same) throw new HttpError(409, `Melodia este deja în coadă, la numărul ${same.n}. O poți vota.`);
-    if (live.filter((s) => s.by === m.id).length >= this.room.cfg.maxPending)
+    if (!host && live.filter((s) => s.by === m.id).length >= this.room.cfg.maxPending)
       throw new HttpError(409, `Poți avea cel mult ${this.room.cfg.maxPending} melodii în așteptare.`);
     if (live.length >= 200) throw new HttpError(409, 'Coada este plină.');
+  }
+
+  async #search(b) {
+    if (!b.who.host) this.#requireMember(b);
+    const q = String(b.q ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (q.length < 2) throw new HttpError(400, 'Scrie melodia sau artistul.');
+    if (!(await this.dir.hit('search:' + this.room.code, 60, HOUR))) throw new HttpError(429, 'Prea multe căutări în această cameră. Lipește linkul.');
+    const r = await this.dir.search(/karaoke/i.test(q) ? q : q + ' karaoke');
+    if (r.items) return json({ items: r.items });
+    if (r.error === 'off') throw new HttpError(409, 'Căutarea în aplicație nu este pornită.');
+    if (r.error === 'quota') throw new HttpError(429, 'S-au terminat căutările gratuite de azi. Lipește linkul de pe YouTube.');
+    throw new HttpError(502, 'YouTube nu răspunde acum. Încearcă din nou.');
   }
 
   /** Titlul vine de la YouTube, fără cheie API și fără cost. */
@@ -288,7 +328,16 @@ export class Room extends DurableObject {
         s.playedAt = Date.now();
         if (!s.notified) this.#notify(s, 'now');
       }
+      r.paused = false;
       this.#lockNext();
+    } else if (b.type === 'pause') {
+      r.paused = b.on === true && r.songs.some((s) => s.status === 'playing');
+    } else if (b.type === 'next') {
+      const s = r.songs.find((x) => x.n === b.n);
+      if (!s || !pending(s)) throw new HttpError(409, 'Melodia nu mai este în coadă.');
+      for (const x of r.songs) if (x.status === 'next') x.status = 'queued';
+      s.status = 'next';
+      if (!s.notified && r.songs.some((x) => x.status === 'playing')) this.#notify(s, 'next');
     } else if (b.type === 'block' || b.type === 'unblock') {
       const m = r.members[b.id];
       if (!m) throw new HttpError(404, 'Persoana nu există.');
@@ -386,6 +435,8 @@ export class Room extends DurableObject {
       people: Object.keys(r.members).length,
       smsNumber: smsEnabled(this.env) ? this.env.SMS_NUMBER : null,
       cfg: r.cfg,
+      paused: r.paused === true,
+      search: Boolean(this.env.YT_API_KEY),
       me: me ? { name: me.name, blocked: me.blocked } : null,
       host,
       ...(host && {
