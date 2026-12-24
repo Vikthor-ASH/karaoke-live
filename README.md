@@ -1,6 +1,6 @@
 # Karaoke Live
 
-**[Deschide aplicația](https://karaoke-live.vic95kid.workers.dev)** · [Descarcă APK-ul](https://github.com/Vikthor-ASH/karaoke-live/actions/workflows/apk.yml) (ultima rulare reușită, la Artifacts)
+**[Deschide aplicația](https://karaoke-live.vikthor-ash.workers.dev)** · [Descarcă APK-ul](https://github.com/Vikthor-ASH/karaoke-live/actions/workflows/apk.yml) (ultima rulare reușită, la Artifacts)
 
 Invitații pun linkuri YouTube, votează ordinea și află când le vine rândul. Ecranul mare redă videoclipurile și trece singur la următorul.
 

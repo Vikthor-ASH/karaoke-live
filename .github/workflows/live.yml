@@ -2,7 +2,7 @@ name: Verificare live
 on:
   workflow_dispatch:
     inputs:
-      url: { description: Adresa aplicației, required: true, default: 'https://karaoke-live.vic95kid.workers.dev' }
+      url: { description: Adresa aplicației, required: true, default: 'https://karaoke-live.vikthor-ash.workers.dev' }
 permissions: { contents: read }
 jobs:
   live:

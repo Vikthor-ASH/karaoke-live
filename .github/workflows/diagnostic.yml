@@ -5,7 +5,7 @@ jobs:
   diag:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    env: { H: karaoke-live.vic95kid.workers.dev, S: vic95kid.workers.dev }
+    env: { H: karaoke-live.vikthor-ash.workers.dev, S: vikthor-ash.workers.dev }
     steps:
       - run: |
           set +e
