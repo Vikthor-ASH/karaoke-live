@@ -19,7 +19,9 @@ jobs:
           p "alt nume, acelasi subdomeniu: $(curl -s -m 15 -o /dev/null -w '%{http_code} %{errormsg}' https://oarecare.$S/)"
           p "subdomeniul singur: $(curl -s -m 15 -o /dev/null -w '%{http_code} %{errormsg}' https://$S/)"
           p "control workers.dev: $(curl -s -m 15 -o /dev/null -w '%{http_code} %{errormsg}' https://workers.dev/)"
-          curl -s -m 60 "https://crt.sh/?q=%25.$S&output=json" > /tmp/crt; p "crt.sh: $(head -c 1200 /tmp/crt)"
-          curl -s -m 30 "https://api.certspotter.com/v1/issuances?domain=$S&include_subdomains=true&expand=dns_names&expand=issuer" > /tmp/cs; p "certspotter: $(head -c 1200 /tmp/cs)"
+          curl -s -m 60 "https://crt.sh/?q=%25.$S&output=json" > /tmp/crt; p "crt.sh: $(jq -c 'map({name_value,not_before,entry_timestamp})' /tmp/crt 2>/dev/null | head -c 1200 || true)"
+          curl -s -m 30 "https://api.certspotter.com/v1/issuances?domain=$S&include_subdomains=true&expand=dns_names&expand=issuer" > /tmp/cs; p "certspotter: $(jq -c 'map({dns_names,not_before,not_after,issuer:.issuer.friendly_name})' /tmp/cs | head -c 1500)"
           curl -s -m 20 https://www.cloudflarestatus.com/api/v2/incidents/unresolved.json | jq -r '.incidents[]|"D| incident: "+.name+" ["+.status+"] "+.created_at'
           curl -s -m 20 https://www.cloudflarestatus.com/api/v2/components.json | jq -r '.components[]|select(.status!="operational" and (.name|test("SSL|Workers|Certificate|DNS";"i")))|"D| componenta: "+.name+" "+.status'
+          curl -s -m 20 https://www.cloudflarestatus.com/api/v2/incidents.json | jq -r '.incidents[:12][]|"D| istoric: "+.created_at[:16]+" "+.name+" ["+.status+"] "+([.components[]?.name]|join(","))[:120]'
+          curl -s -m 20 https://www.cloudflarestatus.com/api/v2/scheduled-maintenances/active.json | jq -r '.scheduled_maintenances[]|select(.name|test("SSL|Cert|Workers";"i"))|"D| mentenanta: "+.name'
