@@ -1,0 +1,25 @@
+name: Diagnostic conexiune
+on: { workflow_dispatch: }
+permissions: { contents: read }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env: { H: karaoke-live.vic95kid.workers.dev, S: vic95kid.workers.dev }
+    steps:
+      - run: |
+          set +e
+          p() { echo "D| $*"; }
+          p "DNS A $(dig +short $H | tr '\n' ' ')"
+          p "DNS AAAA $(dig +short AAAA $H | tr '\n' ' ')"
+          p "CAA $S: $(dig +short CAA $S | tr '\n' ' ') workers.dev: $(dig +short CAA workers.dev | tr '\n' ' ')"
+          p "HTTP simplu: $(curl -s -m 15 -o /tmp/b -w '%{http_code} %{redirect_url}' http://$H/api/health) $(head -c 200 /tmp/b)"
+          for v in 1.2 1.3; do p "TLS $v: $(curl -s -m 15 -o /dev/null -w '%{http_code} %{errormsg}' --tlsv$v --tls-max $v https://$H/api/health)"; done
+          for a in rsa ecdsa; do s=$([ $a = rsa ] && echo RSA+SHA256 || echo ECDSA+SHA256); p "certificat $a: $(echo | timeout 15 openssl s_client -connect $H:443 -servername $H -sigalgs $s 2>&1 | grep -E 'subject=|alert|issuer=' | tr '\n' ' ')"; done
+          p "alt nume, acelasi subdomeniu: $(curl -s -m 15 -o /dev/null -w '%{http_code} %{errormsg}' https://oarecare.$S/)"
+          p "subdomeniul singur: $(curl -s -m 15 -o /dev/null -w '%{http_code} %{errormsg}' https://$S/)"
+          p "control workers.dev: $(curl -s -m 15 -o /dev/null -w '%{http_code} %{errormsg}' https://workers.dev/)"
+          curl -s -m 60 "https://crt.sh/?q=%25.$S&output=json" > /tmp/crt; p "crt.sh: $(head -c 1200 /tmp/crt)"
+          curl -s -m 30 "https://api.certspotter.com/v1/issuances?domain=$S&include_subdomains=true&expand=dns_names&expand=issuer" > /tmp/cs; p "certspotter: $(head -c 1200 /tmp/cs)"
+          curl -s -m 20 https://www.cloudflarestatus.com/api/v2/incidents/unresolved.json | jq -r '.incidents[]|"D| incident: "+.name+" ["+.status+"] "+.created_at'
+          curl -s -m 20 https://www.cloudflarestatus.com/api/v2/components.json | jq -r '.components[]|select(.status!="operational" and (.name|test("SSL|Workers|Certificate|DNS";"i")))|"D| componenta: "+.name+" "+.status'
