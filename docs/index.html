@@ -10,7 +10,7 @@
 <style>
 body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:16px;padding:24px;box-sizing:border-box;text-align:center;background:#17131f;color:#fbf3e4;font:18px/1.45 system-ui,sans-serif}
 h1{margin:0;font-size:2.4rem}p{margin:0;max-width:32ch}img{border-radius:22px}
-a{background:#ffd23f;color:#17131f;font-weight:700;padding:14px 22px;border-radius:8px;text-decoration:none}
+[hidden]{display:none!important}a{background:#ffd23f;color:#17131f;font-weight:700;padding:14px 22px;border-radius:8px;text-decoration:none}
 </style>
 </head>
 <body>
@@ -18,11 +18,26 @@ a{background:#ffd23f;color:#17131f;font-weight:700;padding:14px 22px;border-radi
 <h1>Karaoke Live</h1>
 <p>Pune o melodie de pe YouTube, votează ordinea și află când urmezi.</p>
 <a id="a" href="https://karaoke-live.vic95kid.workers.dev/">Deschide aplicația</a>
+<p id="s" role="status"></p>
 <script>
 // Coada comună are nevoie de server, deci aplicația rulează pe Cloudflare; pagina asta duce acolo și păstrează codul camerei.
 const c = new URLSearchParams(location.search).get('c');
-const a = document.getElementById('a');
-if (/^[A-Z2-9]{5}$/i.test(c || '')) { a.href += '?c=' + c.toUpperCase(); location.replace(a.href); }
+const a = document.getElementById('a'), s = document.getElementById('s');
+const room = /^[A-Z2-9]{5}$/i.test(c || '');
+const base = a.href;
+if (room) a.href += '?c=' + c.toUpperCase();
+async function check() {
+  try {
+    await fetch(base + 'api/health', { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(10000) });
+    a.hidden = false; s.textContent = '';
+    if (room) location.replace(a.href);
+  } catch {
+    a.hidden = true;
+    s.textContent = 'Aplicația nu răspunde încă. Verific din nou la fiecare 30 de secunde.';
+    setTimeout(check, 30000);
+  }
+}
+check();
 </script>
 </body>
 </html>
