@@ -1,0 +1,24 @@
+plugins { id 'com.android.application' }
+
+// Adresa aplicației, fără https://. În GitHub Actions vine din variabila APP_HOST.
+def host = System.getenv('APP_HOST')
+if (!host || !(host ==~ /[a-z0-9.-]+/)) throw new GradleException('Lipsește APP_HOST, de exemplu karaoke-live.numele-tau.workers.dev')
+
+android {
+    namespace 'ro.varcuti.karaokelive'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'ro.varcuti.karaokelive'
+        minSdk 23
+        targetSdk 35
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger())
+        versionName '0.1.' + versionCode
+        manifestPlaceholders = [host: host]
+        resValue 'string', 'host', host
+        resValue 'string', 'share_target', /{\"action\":\"https:\/\/${host}\/\",\"method\":\"GET\",\"enctype\":\"application\/x-www-form-urlencoded\",\"params\":{\"title\":\"title\",\"text\":\"text\",\"url\":\"url\"}}/
+        resValue 'string', 'asset_statements', /[{\"relation\":[\"delegate_permission\/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https:\/\/${host}\"}}]/
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+
+dependencies { implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0' }

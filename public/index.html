@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Karaoke Live</title>
+<meta name="description" content="Pune o melodie de pe YouTube, votează ordinea și află când urmezi.">
+<meta name="theme-color" content="#17131f">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="offline" class="stare" role="status" hidden>Conexiune pierdută. Se reface…</div>
+<main class="telefon">
+
+  <section id="start" class="stiva" hidden>
+    <h1>Karaoke Live</h1>
+    <p id="mesaj" class="eroare" role="alert"></p>
+    <form id="intra" class="panou stiva">
+      <h2>Intră într-o cameră</h2>
+      <label>Codul de pe ecranul mare
+        <input id="cod" class="cod" maxlength="5" autocomplete="off" autocapitalize="characters" required></label>
+      <button class="tare">Intră</button>
+    </form>
+    <form id="creeaza" class="panou stiva">
+      <h2>Ești gazda?</h2>
+      <p class="stins">Deschide camera pe calculatorul sau televizorul cu boxele.</p>
+      <label>Numele petrecerii <input id="nume-camera" maxlength="30" autocomplete="off"></label>
+      <label id="pin-l" hidden>PIN de administrator <input id="pin" type="password" autocomplete="off"></label>
+      <button>Deschide o cameră</button>
+      <p id="creeaza-e" class="eroare" role="alert"></p>
+    </form>
+  </section>
+
+  <section id="inscriere" class="stiva" hidden>
+    <h1 id="titlu-cam"></h1>
+    <form id="date" class="panou stiva">
+      <label>Numele tău <input id="nume" maxlength="30" autocomplete="given-name" required></label>
+      <div id="cu-sms" class="stiva" hidden>
+        <label>Telefon <input id="telefon" type="tel" autocomplete="tel" placeholder="07xx xxx xxx"></label>
+        <label class="bifa"><input id="acord" type="checkbox">
+          <span>Accept SMS-uri despre această cameră: codul de intrare și anunțul când îmi vine rândul.</span></label>
+      </div>
+      <button class="tare">Continuă</button>
+      <p id="date-e" class="eroare" role="alert"></p>
+      <p class="stins">Continuând, accepți <a href="/confidentialitate" target="_blank">condițiile și confidențialitatea</a>.</p>
+    </form>
+    <form id="verifica" class="panou stiva" hidden>
+      <label>Codul primit prin SMS
+        <input id="otp" class="cod" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label>
+      <button class="tare">Confirmă</button>
+      <button type="button" id="inapoi">Schimbă numărul</button>
+      <p id="verifica-e" class="eroare" role="alert"></p>
+    </form>
+  </section>
+
+  <section id="camera" class="stiva" style="gap:22px" hidden>
+    <div class="rand intins">
+      <div><h1 id="nume-cam"></h1><p id="salut" class="stins"></p></div>
+      <button id="iesi" class="mic">Ieși</button>
+    </div>
+    <div id="urmezi" class="panou urmezi" role="status" hidden><h2>Urmezi tu!</h2><p id="urmezi-t"></p></div>
+    <div class="panou acum"><span class="stins">Se cântă acum</span><strong id="acum-t"></strong><span id="acum-c" class="stins"></span></div>
+    <button id="notif" hidden>Anunță-mă când îmi vine rândul</button>
+    <p id="notif-e" class="stins" role="status" hidden></p>
+
+    <form id="adauga" class="panou stiva">
+      <h2>Pune o melodie</h2>
+      <label>Link YouTube <input id="link" type="text" inputmode="url" autocomplete="off" placeholder="https://youtu.be/…" required></label>
+      <div class="rand">
+        <button class="tare">Pune în coadă</button>
+      </div>
+      <p id="adauga-e" class="eroare" role="status"></p>
+      <details><summary>Nu ai linkul?</summary>
+        <div class="stiva">
+          <label>Melodia sau artistul <input id="cauta" autocomplete="off"></label>
+          <button type="button" id="cauta-b">Caută varianta karaoke pe YouTube</button>
+          <p class="stins">Pe YouTube apasă Distribuie, copiază linkul și lipește-l aici.</p>
+        </div>
+      </details>
+    </form>
+
+    <div class="stiva">
+      <h2 id="coada-t">Urmează</h2>
+      <p id="gol" class="stins">Coada e goală. Pune prima melodie.</p>
+      <ol id="coada" class="coada"></ol>
+      <p id="sms-info" class="stins" hidden></p>
+      <p id="regula" class="stins"></p>
+    </div>
+  </section>
+</main>
+<script type="module" src="/telefon.js"></script>
+</body>
+</html>

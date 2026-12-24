@@ -1,0 +1,476 @@
+// O cameră = un obiect. Toate modificările trec pe aici, deci există o singură coadă.
+import { DurableObject } from 'cloudflare:workers';
+import { smsEnabled } from './directory.js';
+import { DEFAULT_CFG, cleanName, mergeCfg, normalizePhone, orderedQueue, parseYouTubeId } from './logic.js';
+import { sendPush, validSubscription } from './push.js';
+import { HttpError, json, randomDigits, randomToken, readJson, respond, safeEqual, sha256 } from './util.js';
+
+const HOUR = 3600e3;
+const KEEP = 24 * HOUR; // după atât timp fără activitate, camera și numerele se șterg
+const MAX_MEMBERS = 300;
+const MAX_SOCKETS = 500;
+
+const pending = (s) => s.status === 'queued' || s.status === 'next';
+
+export class Room extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    ctx.blockConcurrencyWhile(async () => {
+      this.room = (await ctx.storage.get('room')) ?? null;
+    });
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
+
+  get dir() {
+    return this.env.DIRECTORY.get(this.env.DIRECTORY.idFromName('main'));
+  }
+
+  // ---- apelate doar de server, nu de pe internet ----
+
+  async init({ code, name, hostHash }) {
+    if (this.room) return false;
+    this.room = {
+      code, name, hostHash,
+      cfg: { ...DEFAULT_CFG },
+      seq: 0,
+      members: {},
+      codes: {},
+      songs: [],
+      smsOk: true,
+      active: Date.now(),
+    };
+    await this.#save();
+    return true;
+  }
+
+  /** Comandă SMS deja verificată. Întoarce textul răspunsului sau null. */
+  async sms(phone, cmd) {
+    const r = this.room;
+    if (!r) return cmd.cmd === 'stop' ? null : 'Camera nu exista. Verifica codul de pe ecran.';
+    let me = this.#byPhone(phone);
+    if (cmd.cmd === 'stop') {
+      if (me) me.consent = false;
+      await this.#save();
+      return null;
+    }
+    if (me?.blocked) return null;
+    if (cmd.cmd === 'now') {
+      const s = r.songs.find((x) => x.status === 'playing');
+      const nx = r.songs.find((x) => x.status === 'next');
+      return (
+        (s ? `Acum: ${s.title} (${this.#name(s.by)}).` : 'Acum nu se canta nimic.') +
+        (nx ? ` Urmeaza: ${nx.title} (${this.#name(nx.by)}).` : '')
+      );
+    }
+    const song = r.songs.find((s) => s.n === cmd.n);
+    if (!song || !pending(song)) return `Melodia ${cmd.n} nu este in coada.`;
+    if (!me) {
+      if (Object.keys(r.members).length >= MAX_MEMBERS) return 'Camera este plina.';
+      me = this.#newMember('Invitat SMS', phone);
+      me.consent = false; // a votat, dar nu a cerut mesaje
+    }
+    const already = song.votes.includes(me.id);
+    if (!already) song.votes.push(me.id);
+    await this.dir.link(phone, r.code);
+    await this.#changed();
+    return already ? `Ai votat deja melodia ${song.n}.` : `Vot primit pentru ${song.n}: ${song.title}`;
+  }
+
+  // ---- cereri de pe internet ----
+
+  fetch(req) {
+    return respond(async () => {
+      if (!this.room) throw new HttpError(404, 'Camera nu există sau s-a închis.');
+      const action = new URL(req.url).pathname.split('/').pop();
+      if (action === 'ws' && req.headers.get('upgrade') === 'websocket') return this.#socket();
+      if (req.method !== 'POST') throw new HttpError(405, 'Metodă nepermisă.');
+      const handlers = {
+        join: (b) => this.#join(b),
+        verify: (b) => this.#verify(b),
+        add: (b) => this.#add(b),
+        vote: (b) => this.#vote(b),
+        remove: (b) => this.#remove(b),
+        push: (b) => this.#push(b),
+        host: (b) => this.#host(b),
+      };
+      if (!Object.hasOwn(handlers, action)) throw new HttpError(404, 'Nu există.');
+      const body = await readJson(req);
+      const token = (req.headers.get('authorization') ?? '').replace(/^Bearer /, '');
+      body.who = await this.#identify(token);
+      return handlers[action](body);
+    });
+  }
+
+  async #identify(token) {
+    if (!token) return { member: null, host: false };
+    const hash = await sha256(token);
+    if (safeEqual(hash, this.room.hostHash)) return { member: null, host: true };
+    const member = Object.values(this.room.members).find((m) => m.tokens.includes(hash)) ?? null;
+    return { member, host: false };
+  }
+
+  #requireMember({ who }) {
+    if (!who.member) throw new HttpError(401, 'Intră întâi în cameră.');
+    if (who.member.blocked) throw new HttpError(403, 'Gazda te-a blocat în această cameră.');
+    return who.member;
+  }
+
+  #requireHost({ who }) {
+    if (!who.host) throw new HttpError(403, 'Doar gazda poate face asta.');
+  }
+
+  #newMember(name, phone = null) {
+    const id = randomToken().slice(0, 12);
+    const m = { id, name, phone, consent: Boolean(phone), tokens: [], push: [], blocked: false };
+    this.room.members[id] = m;
+    return m;
+  }
+
+  #byPhone(phone) {
+    return Object.values(this.room.members).find((m) => m.phone === phone);
+  }
+
+  #name(id) {
+    return this.room.members[id]?.name ?? 'cineva';
+  }
+
+  async #issueToken(m) {
+    const token = randomToken();
+    m.tokens = [...m.tokens, await sha256(token)].slice(-5);
+    return token;
+  }
+
+  async #join(b) {
+    const name = cleanName(b.name);
+    if (!name) throw new HttpError(400, 'Scrie numele tău.');
+    if (Object.keys(this.room.members).length >= MAX_MEMBERS) throw new HttpError(409, 'Camera este plină.');
+
+    if (!smsEnabled(this.env)) {
+      const m = this.#newMember(name);
+      const token = await this.#issueToken(m);
+      await this.#changed();
+      return json({ token }, 201);
+    }
+
+    const phone = normalizePhone(b.phone, (this.env.SMS_PREFIXES ?? '+407').split(','));
+    if (!phone) throw new HttpError(400, 'Scrie un număr de mobil românesc, de exemplu 0712 345 678.');
+    if (b.consent !== true) throw new HttpError(400, 'Bifează acordul pentru SMS.');
+    if (!(await this.dir.hit('codes:' + this.room.code, 60, HOUR)))
+      throw new HttpError(429, 'Prea multe coduri cerute în această cameră. Încearcă mai târziu.');
+
+    const code = randomDigits(6);
+    this.room.codes[phone] = { hash: await sha256(phone + code), name, tries: 0, exp: Date.now() + 10 * 60e3 };
+    await this.#save();
+    const sent = await this.dir.sms(phone, `Codul tau pentru karaoke este ${code}. Daca nu l-ai cerut, ignora mesajul.`, 'code');
+    if (sent === 'stopped') throw new HttpError(409, 'Acest număr a oprit mesajele. Trimite START prin SMS și reîncearcă.');
+    if (sent === 'limited') throw new HttpError(429, 'Prea multe coduri cerute. Încearcă peste o oră.');
+    if (sent !== 'sent') {
+      this.room.smsOk = false;
+      await this.#changed();
+      throw new HttpError(502, 'SMS-ul nu a putut fi trimis. Anunță gazda.');
+    }
+    return json({ pending: true, phone });
+  }
+
+  async #verify(b) {
+    const phone = normalizePhone(b.phone, (this.env.SMS_PREFIXES ?? '+407').split(','));
+    const c = phone && this.room.codes[phone];
+    if (!c || c.exp < Date.now()) throw new HttpError(400, 'Codul a expirat. Cere altul.');
+    c.tries += 1;
+    if (c.tries > 5) {
+      delete this.room.codes[phone];
+      await this.#save();
+      throw new HttpError(429, 'Prea multe încercări. Cere alt cod.');
+    }
+    if (!safeEqual(c.hash, await sha256(phone + String(b.code ?? '').trim()))) {
+      await this.#save();
+      throw new HttpError(400, 'Cod greșit.');
+    }
+    delete this.room.codes[phone];
+    const m = this.#byPhone(phone) ?? this.#newMember(c.name, phone);
+    m.name = c.name;
+    m.consent = true;
+    const token = await this.#issueToken(m);
+    await this.dir.link(phone, this.room.code);
+    await this.#changed();
+    return json({ token }, 201);
+  }
+
+  async #add(b) {
+    const m = this.#requireMember(b);
+    const vid = parseYouTubeId(b.url);
+    if (!vid) throw new HttpError(400, 'Lipește un link de YouTube către un videoclip.');
+    this.#checkCanAdd(m, vid);
+    const title = await this.#title(vid);
+    this.#checkCanAdd(m, vid); // între timp coada s-a putut schimba
+    const r = this.room;
+    r.seq += 1;
+    r.songs.push({ n: r.seq, vid, title, by: m.id, at: Date.now(), votes: [], status: 'queued', notified: false, playedAt: 0 });
+    this.#lockNext();
+    await this.#changed();
+    return json({ n: r.seq, title }, 201);
+  }
+
+  #checkCanAdd(m, vid) {
+    if (!this.room) throw new HttpError(404, 'Camera s-a închis.');
+    const live = this.room.songs.filter(pending);
+    const same = live.find((s) => s.vid === vid);
+    if (same) throw new HttpError(409, `Melodia este deja în coadă, la numărul ${same.n}. O poți vota.`);
+    if (live.filter((s) => s.by === m.id).length >= this.room.cfg.maxPending)
+      throw new HttpError(409, `Poți avea cel mult ${this.room.cfg.maxPending} melodii în așteptare.`);
+    if (live.length >= 200) throw new HttpError(409, 'Coada este plină.');
+  }
+
+  /** Titlul vine de la YouTube, fără cheie API și fără cost. */
+  async #title(vid) {
+    const base = this.env.OEMBED ?? 'https://www.youtube.com/oembed';
+    let res;
+    try {
+      res = await fetch(`${base}?format=json&url=${encodeURIComponent('https://www.youtube.com/watch?v=' + vid)}`, {
+        signal: AbortSignal.timeout(8000),
+      });
+    } catch {
+      throw new HttpError(502, 'YouTube nu răspunde acum. Încearcă din nou.');
+    }
+    if (res.status === 401 || res.status === 403)
+      throw new HttpError(422, 'Autorul nu permite redarea acestui videoclip în alte aplicații. Alege altă variantă.');
+    if (res.status === 400 || res.status === 404) throw new HttpError(422, 'Videoclipul nu există sau este privat.');
+    if (!res.ok) throw new HttpError(502, 'YouTube nu răspunde acum. Încearcă din nou.');
+    const data = await res.json().catch(() => null);
+    if (!data?.title) throw new HttpError(502, 'YouTube nu răspunde acum. Încearcă din nou.');
+    return String(data.title).slice(0, 120);
+  }
+
+  async #vote(b) {
+    const m = this.#requireMember(b);
+    const s = this.room.songs.find((x) => x.n === b.n);
+    if (!s || !pending(s)) throw new HttpError(409, 'Melodia nu mai este în coadă.');
+    const has = s.votes.includes(m.id);
+    if (b.on === true && !has) s.votes.push(m.id);
+    else if (b.on === false && has) s.votes = s.votes.filter((x) => x !== m.id);
+    else return json({ ok: true });
+    await this.#changed();
+    return json({ ok: true });
+  }
+
+  async #remove(b) {
+    const s = this.room.songs.find((x) => x.n === b.n);
+    if (!b.who.host && this.#requireMember(b).id !== s?.by) throw new HttpError(403, 'Poți șterge doar melodiile tale.');
+    if (!s || !pending(s)) throw new HttpError(409, 'Melodia nu mai este în coadă.');
+    s.status = 'removed';
+    this.#lockNext();
+    await this.#changed();
+    return json({ ok: true });
+  }
+
+  async #push(b) {
+    const m = this.#requireMember(b);
+    const sub = validSubscription(b.subscription);
+    if (!sub) throw new HttpError(400, 'Notificările nu sunt acceptate de acest browser.');
+    m.push = [...m.push.filter((x) => x.endpoint !== sub.endpoint), sub].slice(-5);
+    await this.#save();
+    return json({ ok: true });
+  }
+
+  async #host(b) {
+    this.#requireHost(b);
+    const r = this.room;
+    if (b.type === 'advance') {
+      const cur = r.songs.find((s) => s.status === 'playing') ?? null;
+      // Două ecrane pot anunța finalul aceleiași melodii; al doilea anunț nu schimbă nimic.
+      if ((cur?.n ?? null) !== (b.from ?? null)) return json({ ok: true, ignored: true });
+      const first = orderedQueue(r.songs, Date.now(), r.cfg)[0];
+      if (!cur && !first) return json({ ok: true, ignored: true });
+      if (cur) cur.status = b.failed === true ? 'failed' : 'done';
+      if (first) {
+        const s = r.songs.find((x) => x.n === first.n);
+        s.status = 'playing';
+        s.playedAt = Date.now();
+        if (!s.notified) this.#notify(s, 'now');
+      }
+      this.#lockNext();
+    } else if (b.type === 'block' || b.type === 'unblock') {
+      const m = r.members[b.id];
+      if (!m) throw new HttpError(404, 'Persoana nu există.');
+      m.blocked = b.type === 'block';
+      if (m.blocked)
+        for (const s of r.songs.filter(pending)) {
+          if (s.by === m.id) s.status = 'removed';
+          s.votes = s.votes.filter((x) => x !== m.id);
+        }
+      this.#lockNext();
+    } else if (b.type === 'cfg') {
+      const cfg = mergeCfg(r.cfg, b.cfg);
+      if (!cfg) throw new HttpError(400, 'Valoare în afara limitelor.');
+      r.cfg = cfg;
+    } else if (b.type === 'close') {
+      await this.#destroy();
+      return json({ ok: true });
+    } else throw new HttpError(400, 'Comandă necunoscută.');
+    await this.#changed();
+    return json({ ok: true });
+  }
+
+  // ---- reguli ----
+
+  /** Cât timp se cântă ceva, următoarea melodie este fixată, ca mesajul „urmezi tu” să rămână adevărat. */
+  #lockNext() {
+    const songs = this.room.songs;
+    if (!songs.some((s) => s.status === 'playing') || songs.some((s) => s.status === 'next')) return;
+    const first = orderedQueue(songs, Date.now(), this.room.cfg)[0];
+    if (!first) return;
+    const s = songs.find((x) => x.n === first.n);
+    s.status = 'next';
+    if (!s.notified) this.#notify(s, 'next');
+  }
+
+  #notify(song, kind) {
+    song.notified = true;
+    const m = this.room.members[song.by];
+    if (!m) return;
+    const head = kind === 'next' ? 'Urmezi tu' : 'E randul tau acum';
+    this.ctx.waitUntil(
+      (async () => {
+        if (m.phone && m.consent) {
+          const sent = await this.dir.sms(m.phone, `${head} la karaoke: ${song.title}. STOP opreste mesajele.`, 'turn');
+          if (this.room && sent !== 'stopped') {
+            const ok = sent === 'sent';
+            if (this.room.smsOk !== ok) {
+              this.room.smsOk = ok;
+              await this.#changed();
+            }
+          }
+        }
+        if (m.push.length) {
+          const vapid = await this.dir.vapid();
+          const msg = {
+            title: kind === 'next' ? 'Urmezi tu!' : 'E rândul tău acum!',
+            body: song.title,
+            url: `/?c=${this.room?.code ?? ''}`,
+          };
+          const subject = this.env.CONTACT ?? 'https://github.com/Vikthor-ASH/karaoke-live';
+          const results = await Promise.all(m.push.map((s) => sendPush(s, msg, vapid, subject)));
+          const gone = m.push.filter((_, i) => results[i] === 'gone').map((s) => s.endpoint);
+          if (gone.length && this.room) {
+            m.push = m.push.filter((s) => !gone.includes(s.endpoint));
+            await this.#save();
+          }
+        }
+      })().catch((e) => console.error('notificare nereușită:', e?.name)),
+    );
+  }
+
+  // ---- stare și timp real ----
+
+  #view(memberId, host) {
+    const r = this.room;
+    const show = (s) => ({
+      n: s.n,
+      vid: s.vid,
+      title: s.title,
+      by: this.#name(s.by),
+      status: s.status,
+      votes: s.votes.length,
+      score: s.score,
+      recent: s.recent,
+      voted: s.votes.includes(memberId),
+      mine: s.by === memberId,
+    });
+    const playing = r.songs.find((s) => s.status === 'playing');
+    const me = r.members[memberId];
+    return {
+      code: r.code,
+      name: r.name,
+      playing: playing ? show(playing) : null,
+      queue: orderedQueue(r.songs, Date.now(), r.cfg).map(show),
+      people: Object.keys(r.members).length,
+      smsNumber: smsEnabled(this.env) ? this.env.SMS_NUMBER : null,
+      cfg: r.cfg,
+      me: me ? { name: me.name, blocked: me.blocked } : null,
+      host,
+      ...(host && {
+        smsOk: r.smsOk,
+        members: Object.values(r.members).map((m) => ({ id: m.id, name: m.name, blocked: m.blocked })),
+      }),
+    };
+  }
+
+  #socket() {
+    if (this.ctx.getWebSockets().length >= MAX_SOCKETS) throw new HttpError(503, 'Prea multe conexiuni.');
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ id: null, host: false });
+    server.send(JSON.stringify(this.#view(null, false)));
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async webSocketMessage(ws, data) {
+    if (!this.room || typeof data !== 'string' || data.length > 200) return ws.close(1008, 'mesaj invalid');
+    let msg;
+    try {
+      msg = JSON.parse(data);
+    } catch {
+      return ws.close(1008, 'mesaj invalid');
+    }
+    if (typeof msg?.token === 'string') {
+      const who = await this.#identify(msg.token);
+      ws.serializeAttachment({ id: who.member?.id ?? null, host: who.host });
+    }
+    const a = ws.deserializeAttachment();
+    // Ecranul cere periodic reordonarea, fiindcă punctele de așteptare cresc cu timpul.
+    if (msg?.tick && a.host) return this.#broadcast();
+    ws.send(JSON.stringify(this.#view(a.id, a.host)));
+  }
+
+  webSocketClose(ws, code) {
+    try {
+      ws.close(code === 1005 || code === 1006 ? 1000 : code);
+    } catch {
+      /* deja închis */
+    }
+  }
+
+  #broadcast() {
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        const a = ws.deserializeAttachment();
+        ws.send(JSON.stringify(this.#view(a.id, a.host)));
+      } catch {
+        /* conexiune moartă */
+      }
+    }
+  }
+
+  async #changed() {
+    await this.#save();
+    this.#broadcast();
+  }
+
+  async #save() {
+    const r = this.room;
+    if (!r) return;
+    r.active = Date.now();
+    const old = r.songs.filter((s) => !pending(s) && s.status !== 'playing');
+    if (old.length > 100) {
+      const drop = new Set(old.slice(0, old.length - 100).map((s) => s.n));
+      r.songs = r.songs.filter((s) => !drop.has(s.n));
+    }
+    for (const [p, c] of Object.entries(r.codes)) if (c.exp < Date.now()) delete r.codes[p];
+    await this.ctx.storage.put('room', r);
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + KEEP);
+  }
+
+  async alarm() {
+    if (!this.room) return;
+    const due = this.room.active + KEEP;
+    if (Date.now() < due) await this.ctx.storage.setAlarm(due);
+    else await this.#destroy();
+  }
+
+  async #destroy() {
+    this.room = null;
+    for (const ws of this.ctx.getWebSockets()) ws.close(4004, 'camera s-a inchis');
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+  }
+}

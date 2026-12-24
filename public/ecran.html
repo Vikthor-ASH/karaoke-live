@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Ecranul mare · Karaoke Live</title>
+<meta name="theme-color" content="#17131f">
+<link rel="icon" href="/icon-192.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="offline" class="stare" role="status" hidden>Conexiune pierdută. Se reface…</div>
+<div class="sala">
+  <main class="scena">
+    <div class="video">
+      <div id="player"></div>
+      <div id="gol" class="gol">
+        <h1 id="gol-t">Se încarcă…</h1>
+        <p id="gol-d" class="stins"></p>
+        <button id="porneste" class="tare" hidden>Pornește karaoke</button>
+      </div>
+    </div>
+    <div class="jos">
+      <div><span class="stins">Se cântă acum</span><strong id="acum-t">Încă nimic</strong><span id="acum-c"></span></div>
+      <div><span class="stins">Urmează</span><strong id="next-t">Alege tu, din telefon</strong><span id="next-c"></span></div>
+    </div>
+    <p id="alerta" class="eroare" role="alert"></p>
+  </main>
+  <aside class="lateral">
+    <div class="intra">
+      <div id="qr" aria-label="Cod QR pentru intrarea în cameră" role="img"></div>
+      <div><p>Scanează sau intră cu codul</p><p id="cod" class="codmare"></p></div>
+    </div>
+    <p id="sms" hidden></p>
+    <div class="stiva"><h2 id="coada-t">Coada</h2><ol id="coada" class="coada"></ol></div>
+    <details id="gazda">
+      <summary>Comenzi pentru gazdă</summary>
+      <div class="stiva">
+        <div class="rand"><button id="sari">Sari peste melodie</button><button id="copiaza">Copiază linkul gazdei</button></div>
+        <form id="reguli" class="stiva">
+          <label>Un punct la câte minute de așteptare <input name="waitMinutes" type="number" min="1" max="120" required></label>
+          <label>Puncte scăzute cui a cântat recent <input name="recentPenalty" type="number" min="0" max="50" required></label>
+          <label>„Recent” înseamnă ultimele … melodii <input name="recentSongs" type="number" min="0" max="20" required></label>
+          <label>Melodii în așteptare de persoană <input name="maxPending" type="number" min="1" max="20" required></label>
+          <button>Salvează regulile</button><p id="reguli-e" role="status"></p>
+        </form>
+        <h3>Participanți</h3><ul id="oameni" class="coada"></ul>
+        <button id="inchide">Închide camera și șterge datele</button>
+      </div>
+    </details>
+  </aside>
+</div>
+<script src="/vendor/qrcode.js"></script>
+<script type="module" src="/ecran.js"></script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "id": "/", "name": "Karaoke Live", "short_name": "Karaoke", "lang": "ro",
+  "description": "Pune o melodie de pe YouTube, votează ordinea și află când urmezi.",
+  "start_url": "/", "scope": "/", "display": "standalone",
+  "background_color": "#17131f", "theme_color": "#17131f",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "share_target": { "action": "/", "method": "GET", "params": { "title": "title", "text": "text", "url": "url" } }
+}
