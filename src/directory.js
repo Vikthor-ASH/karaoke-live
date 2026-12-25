@@ -1,6 +1,7 @@
 // Un singur obiect pentru toată aplicația: limite, legătura număr → cameră, cheia de notificări, trimiterea SMS.
 import { DurableObject } from 'cloudflare:workers';
-import { createVapid } from './push.js';
+import { cleanTitle, rankLyrics } from './logic.js';
+import { createVapid, sendPush } from './push.js';
 import { hmacHex } from './util.js';
 
 export const smsEnabled = (env) =>
@@ -81,6 +82,30 @@ export class Directory extends DurableObject {
       this.#set('stop:' + k, true, Date.now() + 365 * 24 * HOUR);
       this.sql.exec('DELETE FROM kv WHERE k = ?', 'room:' + k);
     } else this.sql.exec('DELETE FROM kv WHERE k = ?', 'stop:' + k);
+  }
+
+  /** Trimite o notificare la cel mult 40 de adrese (limita de cereri a planului gratuit); întoarce adresele expirate. */
+  async push(subs, message) {
+    const vapid = await this.vapid();
+    const contact = this.env.CONTACT ?? 'https://github.com/Vikthor-ASH/karaoke-live';
+    const results = await Promise.all(subs.slice(0, 40).map((s) => sendPush(s, message, vapid, contact, this.env.PUSH_VIA)));
+    return subs.filter((_, i) => results[i] === 'gone').map((s) => s.endpoint);
+  }
+
+  /** Versuri cu timpi din LRCLIB, serviciu gratuit și fără cheie. Nu le păstrăm. */
+  async lyrics(title, duration) {
+    const q = cleanTitle(title).replace(/\s[-–—]\s/g, ' ');
+    try {
+      const res = await fetch(`${this.env.LYRICS_API ?? 'https://lrclib.net/api'}/search?${new URLSearchParams({ q })}`, {
+        headers: { 'user-agent': 'KaraokeLive/0.2 (https://github.com/Vikthor-ASH/karaoke-live)' },
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!res.ok) return { error: true };
+      return { items: rankLyrics(title, duration, await res.json()) };
+    } catch (e) {
+      console.error('versuri indisponibile:', e?.name);
+      return { error: true };
+    }
   }
 
   /** Căutare YouTube cu cheia gratuită; aceeași căutare nu consumă de două ori în aceeași zi. */

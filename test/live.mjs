@@ -35,6 +35,12 @@ try {
   while (state?.queue?.[0]?.votes !== 1) { assert.ok(Date.now() - t < 5000, 'votul nu a ajuns'); await new Promise((x) => setTimeout(x, 20)); }
   console.log('vot vizibil după', Date.now() - t, 'ms');
   ws.close();
+  for (const [vid, duration] of [['dQw4w9WgXcQ', 213], ['YnopHCL1Jk8', 215], ['fJ9rUzIMcZQ', 360]]) {
+    const n = await post(p + 'playnow', { url: 'https://youtu.be/' + vid }, r.hostToken);
+    const l = n.n ? await post(p + 'lyrics', { n: n.n, duration }, r.hostToken) : n;
+    // Doar numere în jurnal, niciodată versurile.
+    console.log('versuri:', n.title ?? n.error, '|', l.items?.map((x) => `${x.artist} - ${x.track}, ${x.duration}s, ${x.lines.length} rânduri`)[0] ?? l.error ?? 'negăsite');
+  }
 } finally {
   assert.equal((await post(p + 'host', { type: 'close' }, r.hostToken)).status, 200);
 }

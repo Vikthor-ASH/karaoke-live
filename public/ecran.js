@@ -1,6 +1,9 @@
+import { mountLyrics } from './versuri.js';
 import { $, api, busy, drawQr, el, hostOnly, hostSession, live, plural, store } from './common.js';
 
+const direct = new URLSearchParams(location.search).has('acum');
 const host = hostSession();
+if (direct) history.replaceState(null, '', '/ecran');
 const empty = (title, text = '', button = false) => {
   $('gol').hidden = false;
   $('gol-t').textContent = title;
@@ -8,7 +11,7 @@ const empty = (title, text = '', button = false) => {
   $('porneste').hidden = !button;
 };
 
-let conn = null, held = false, state = null, player = null, started = false, shown = null, moving = false;
+let conn = null, held = false, state = null, player = null, started = false, shown = null, moving = false, words = null;
 const cmd = (body) => api(`rooms/${host.code}/host`, body, host.token);
 
 async function advance(failed = false) {
@@ -23,6 +26,7 @@ async function advance(failed = false) {
 function sync() {
   if (!state) return;
   const p = state.playing;
+  if (started) words.song(p, state.lyrics);
   if (!started) return empty(state.name, state.queue.length ? 'Apasă o dată, ca browserul să dea voie la sunet.' : 'Scanează codul și pune prima melodie.', true);
   if (!p) {
     shown = null;
@@ -47,7 +51,10 @@ function loadPlayer() {
         playerVars: { playsinline: 1, rel: 0, origin: location.origin },
         events: {
           onReady: () => ok(),
-          onStateChange: (e) => { if (e.data === YT.PlayerState.ENDED && shown !== null && state.playing?.n === shown) advance(); },
+          onStateChange: (e) => {
+            if (e.data === YT.PlayerState.PLAYING) { $('alerta').textContent = ''; words.started(); }
+            if (e.data === YT.PlayerState.ENDED && shown !== null && state.playing?.n === shown) advance();
+          },
           onError: (e) => {
             const t = state?.playing?.title ?? '';
             if (!ERR[e.data]) return void ($('alerta').textContent = `YouTube a refuzat redarea (cod ${e.data}).`);
@@ -60,12 +67,28 @@ function loadPlayer() {
   });
 }
 
-$('porneste').onclick = (e) => busy(e.currentTarget, $('alerta'), async () => {
+async function begin() {
   if (!player) await loadPlayer();
   started = true;
   navigator.wakeLock?.request('screen').catch(() => {});
   sync();
-});
+}
+/** Unele browsere cer un clic pentru sunet; videoclipul e deja încărcat, deci ajunge play. */
+function checkSound() {
+  setTimeout(() => {
+    if (state?.playing && !state.paused && ![1, 3].includes(player?.getPlayerState?.())) $('alerta').textContent = 'Apasă play pe videoclip: browserul cere un clic înainte de sunet.';
+  }, 4000);
+}
+$('porneste').onclick = (e) => busy(e.currentTarget, $('alerta'), begin);
+$('direct').onsubmit = (e) => {
+  e.preventDefault();
+  busy(e.submitter, $('direct-e'), async () => {
+    await api(`rooms/${host.code}/playnow`, { url: $('direct-l').value }, host.token);
+    $('direct-l').value = '';
+    await begin();
+    conn.refresh();
+  });
+};
 document.addEventListener('visibilitychange', () => { if (started && !document.hidden) navigator.wakeLock?.request('screen').catch(() => {}); });
 
 function render(s) {
@@ -92,9 +115,17 @@ function render(s) {
 $('sari').onclick = () => advance();
 $('pauza').onclick = (e) => busy(e.currentTarget, $('alerta'), async () => { await cmd({ type: 'pause', on: !state.paused }); conn.refresh(); });
 
-if (!host) empty('Nu ești gazda unei camere', 'Deschide o cameră din pagina principală.');
+if (!host) { empty('Nu ești gazda unei camere', 'Deschide o cameră din pagina principală.'); $('direct').hidden = true; }
 else {
   $('cod').textContent = host.code;
+  words = mountLyrics({
+    ...host,
+    time: () => player?.getCurrentTime?.() ?? 0,
+    duration: () => player?.getDuration?.() ?? 0,
+    playing: () => player?.getPlayerState?.() === 1 && shown === state?.playing?.n,
+    toCaptions: () => { try { player.loadModule('captions'); } catch { /* playerul nu are subtitrări */ } },
+  });
+  if (direct) begin().then(checkSound, (e) => { $('alerta').textContent = e.message; });
   drawQr($('qr'), `${location.origin}/?c=${host.code}`);
   conn = live(host.code, host.token, {
     onState: hostOnly(render, () => conn, () => { store.del('gazda'); empty('Nu mai administrezi camera', 'Deschide alta din pagina principală.'); }),

@@ -21,9 +21,23 @@
         <button id="porneste" class="tare" hidden>Pornește karaoke</button>
       </div>
     </div>
+    <div id="versuri" class="versuri" hidden aria-live="off">
+      <p id="v-inainte"></p><p id="v-acum"></p><p id="v-dupa"></p>
+    </div>
     <div class="jos">
       <div><span class="stins">Se cântă acum</span><strong id="acum-t">Încă nimic</strong><span id="acum-c"></span></div>
       <div><span class="stins">Urmează</span><strong id="next-t">Alege tu, din telefon</strong><span id="next-c"></span></div>
+    </div>
+    <div class="rand reglaj">
+      <button id="v-comut" class="mic" hidden></button>
+      <span id="v-reglaj" class="rand" hidden>
+        <button id="v-prim" class="mic">Primul vers începe acum</button>
+        <button id="v-minus" class="mic" aria-label="Versurile cu o jumătate de secundă mai devreme">Mai devreme</button>
+        <button id="v-plus" class="mic" aria-label="Versurile cu o jumătate de secundă mai târziu">Mai târziu</button>
+        <button id="v-alta" class="mic">Altă variantă</button>
+        <span id="v-decalaj" class="stins"></span>
+      </span>
+      <span id="v-info" class="stins" role="status"></span>
     </div>
     <p id="alerta" class="eroare" role="alert"></p>
   </main>
@@ -34,7 +48,11 @@
     </div>
     <p id="sms" hidden></p>
     <div class="stiva"><h2 id="coada-t">Coada</h2><ol id="coada" class="coada"></ol></div>
-    <div class="stiva comenzi">
+    <form id="direct" class="stiva comenzi">
+      <label>Pornește acum un link <input id="direct-l" type="text" inputmode="url" autocomplete="off" placeholder="https://youtu.be/…" required></label>
+      <button class="mic">Pornește acum</button><p id="direct-e" class="eroare" role="alert"></p>
+    </form>
+    <div class="stiva">
       <div class="rand"><button id="pauza" class="mic">Pauză</button><button id="sari" class="mic">Următoarea</button></div>
       <p class="stins"><a href="/gazda" target="_blank">Panoul gazdei</a> · <a href="/ajutor" target="_blank">Cum funcționează</a> · <a href="/?start">Acasă</a></p>
     </div>

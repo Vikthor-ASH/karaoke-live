@@ -8,3 +8,4 @@ Coadă de karaoke cu linkuri YouTube, vot din aplicație sau prin SMS. Specifica
 - Textul de la utilizatori intră în pagină ca text (`el`), niciodată ca HTML.
 - Playerul YouTube rămâne vizibil și neacoperit cât redă. Nu se descarcă și nu se separă sunetul.
 - Aplicația trebuie să rămână gratuită: fără servicii plătite.
+- Versurile vin din LRCLIB la cerere, stau sub player și nu se salvează, nici în jurnale, nici în repo. În teste se folosesc versuri inventate.

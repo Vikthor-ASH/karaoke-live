@@ -5,7 +5,7 @@ self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data.json(); } catch { /* fără conținut */ }
   e.waitUntil(self.registration.showNotification(d.title ?? 'Karaoke Live', {
-    body: d.body ?? '', icon: '/icon-192.png', badge: '/icon-192.png', tag: 'rand', renotify: true,
+    body: d.body ?? '', icon: '/icon-192.png', badge: '/icon-192.png', tag: d.tag ?? 'rand', renotify: true,
     vibrate: [200, 100, 200], data: { url: d.url ?? '/' },
   }));
 });

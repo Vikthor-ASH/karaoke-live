@@ -1,8 +1,8 @@
 // O cameră = un obiect. Toate modificările trec pe aici, deci există o singură coadă.
 import { DurableObject } from 'cloudflare:workers';
 import { smsEnabled } from './directory.js';
-import { DEFAULT_CFG, cleanName, mergeCfg, normalizePhone, orderedQueue, parseYouTubeIds } from './logic.js';
-import { sendPush, validSubscription } from './push.js';
+import { DEFAULT_CFG, announcement, audience, cleanName, mergeCfg, normalizePhone, orderedQueue, parseYouTubeIds } from './logic.js';
+import { validSubscription } from './push.js';
 import { HttpError, json, randomDigits, randomToken, readJson, respond, safeEqual, sha256 } from './util.js';
 
 const HOUR = 3600e3;
@@ -56,10 +56,10 @@ export class Room extends DurableObject {
     if (me?.blocked) return null;
     if (cmd.cmd === 'now') {
       const s = r.songs.find((x) => x.status === 'playing');
-      const nx = r.songs.find((x) => x.status === 'next');
+      const order = orderedQueue(r.songs, Date.now(), r.cfg).slice(0, 3);
       return (
         (s ? `Acum: ${s.title} (${this.#name(s.by)}).` : 'Acum nu se canta nimic.') +
-        (nx ? ` Urmeaza: ${nx.title} (${this.#name(nx.by)}).` : '')
+        (order.length ? ' Urmeaza: ' + order.map((x, i) => `${i + 1}. ${x.title.slice(0, 40)} (${this.#name(x.by)})`).join(', ') + '.' : '')
       );
     }
     const song = r.songs.find((s) => s.n === cmd.n);
@@ -93,6 +93,8 @@ export class Room extends DurableObject {
         push: (b) => this.#push(b),
         host: (b) => this.#host(b),
         search: (b) => this.#search(b),
+        playnow: (b) => this.#linkNow(b),
+        lyrics: (b) => this.#lyrics(b),
         state: (b) => json(this.#view(b.who.member?.id ?? null, b.who.host)),
       };
       if (!Object.hasOwn(handlers, action)) throw new HttpError(404, 'Nu există.');
@@ -229,6 +231,40 @@ export class Room extends DurableObject {
     return json({ added, failed, ...(added.length === 1 && { n: added[0].n, title: added[0].title }) }, added.length ? 201 : 409);
   }
 
+  #playNow(song) {
+    for (const x of this.room.songs) if (x.status === 'playing') x.status = 'done';
+    this.#start(song);
+  }
+
+  /** Gazda lipește un link și melodia pornește imediat; coada rămâne pentru după. */
+  async #linkNow(b) {
+    this.#requireHost(b);
+    const vid = parseYouTubeIds(b.url)[0];
+    if (!vid) throw new HttpError(400, 'Lipește un link de YouTube către un videoclip.');
+    const title = await this.#title(vid);
+    if (!this.room) throw new HttpError(404, 'Camera s-a închis.');
+    const r = this.room;
+    let song = r.songs.find((s) => s.vid === vid && pending(s));
+    if (!song) {
+      r.seq += 1;
+      song = { n: r.seq, vid, title, by: this.#guest(cleanName(b.name) || 'Gazda').id, at: Date.now(), votes: [], status: 'queued', notified: false, playedAt: 0 };
+      r.songs.push(song);
+    }
+    this.#playNow(song);
+    await this.#changed();
+    return json({ n: song.n, title: song.title }, 201);
+  }
+
+  async #lyrics(b) {
+    this.#requireHost(b);
+    const s = this.room.songs.find((x) => x.n === b.n);
+    if (!s) throw new HttpError(404, 'Melodia nu există.');
+    if (!(await this.dir.hit('lyrics:' + this.room.code, 120, HOUR))) throw new HttpError(429, 'Prea multe căutări de versuri. Încearcă mai târziu.');
+    const r = await this.dir.lyrics(s.title, Math.max(0, Number(b.duration) || 0));
+    if (r.error) throw new HttpError(502, 'Serviciul de versuri nu răspunde acum.');
+    return json({ items: r.items });
+  }
+
   /** Cineva fără telefon, adăugat de gazdă. */
   #guest(name) {
     const old = Object.values(this.room.members).find((x) => x.guest && x.name === name);
@@ -305,10 +341,13 @@ export class Room extends DurableObject {
 
   async #push(b) {
     const m = this.#requireMember(b);
-    const sub = validSubscription(b.subscription);
-    if (!sub) throw new HttpError(400, 'Notificările nu sunt acceptate de acest browser.');
-    m.push = [...m.push.filter((x) => x.endpoint !== sub.endpoint), sub].slice(-5);
-    await this.#save();
+    if (b.subscription !== undefined) {
+      const sub = validSubscription(b.subscription);
+      if (!sub) throw new HttpError(400, 'Notificările nu sunt acceptate de acest browser.');
+      m.push = [...m.push.filter((x) => x.endpoint !== sub.endpoint), sub].slice(-5);
+    }
+    if (typeof b.all === 'boolean') m.all = b.all;
+    await this.#changed();
     return json({ ok: true });
   }
 
@@ -323,13 +362,19 @@ export class Room extends DurableObject {
       if (!cur && !first) return json({ ok: true, ignored: true });
       if (cur) cur.status = b.failed === true ? 'failed' : 'done';
       if (first) {
-        const s = r.songs.find((x) => x.n === first.n);
-        s.status = 'playing';
-        s.playedAt = Date.now();
-        if (!s.notified) this.#notify(s, 'now');
+        this.#start(r.songs.find((x) => x.n === first.n));
       }
       r.paused = false;
-      this.#lockNext();
+    } else if (b.type === 'play') {
+      const s = r.songs.find((x) => x.n === b.n);
+      if (!s || !pending(s)) throw new HttpError(409, 'Melodia nu mai este în coadă.');
+      this.#playNow(s);
+    } else if (b.type === 'lyrics') {
+      const ms = Number(b.ms);
+      if (!/^[\w-]{11}$/.test(b.vid ?? '') || !Number.isInteger(ms) || Math.abs(ms) > 600000) throw new HttpError(400, 'Valoare în afara limitelor.');
+      r.lyrics = { ...r.lyrics, [b.vid]: { id: Number(b.id) || null, ms, on: b.on === true } };
+      const keys = Object.keys(r.lyrics);
+      if (keys.length > 100) delete r.lyrics[keys[0]];
     } else if (b.type === 'pause') {
       r.paused = b.on === true && r.songs.some((s) => s.status === 'playing');
     } else if (b.type === 'next') {
@@ -390,23 +435,44 @@ export class Room extends DurableObject {
             }
           }
         }
-        if (m.push.length) {
-          const vapid = await this.dir.vapid();
-          const msg = {
-            title: kind === 'next' ? 'Urmezi tu!' : 'E rândul tău acum!',
-            body: song.title,
-            url: `/?c=${this.room?.code ?? ''}`,
-          };
-          const subject = this.env.CONTACT ?? 'https://github.com/Vikthor-ASH/karaoke-live';
-          const results = await Promise.all(m.push.map((s) => sendPush(s, msg, vapid, subject)));
-          const gone = m.push.filter((_, i) => results[i] === 'gone').map((s) => s.endpoint);
-          if (gone.length && this.room) {
-            m.push = m.push.filter((s) => !gone.includes(s.endpoint));
-            await this.#save();
-          }
-        }
+        await this.#deliver(m.push, {
+          title: kind === 'next' ? 'Urmezi tu!' : 'E rândul tău acum!',
+          body: song.title,
+          url: `/?c=${this.room?.code ?? ''}`,
+          tag: 'rand',
+        });
       })().catch((e) => console.error('notificare nereușită:', e?.name)),
     );
+  }
+
+  /** Spune tuturor celor care au cerut ce se cântă și în ce ordine urmează. */
+  #announce(song) {
+    const r = this.room;
+    const queue = orderedQueue(r.songs, Date.now(), r.cfg);
+    const to = audience(r.members, [song.by, queue[0]?.by]);
+    if (!to.length) return;
+    const msg = { ...announcement(song, queue, (id) => this.#name(id)), url: `/?c=${r.code}`, tag: 'coada' };
+    this.ctx.waitUntil(
+      this.#deliver(to.flatMap((m) => m.push), msg).catch((e) => console.error('anunț nereușit:', e?.name)),
+    );
+  }
+
+  async #deliver(subs, msg) {
+    const gone = [];
+    for (let i = 0; i < subs.length; i += 40) gone.push(...(await this.dir.push(subs.slice(i, i + 40), msg)));
+    if (!gone.length || !this.room) return;
+    for (const m of Object.values(this.room.members)) m.push = m.push.filter((s) => !gone.includes(s.endpoint));
+    await this.#save();
+  }
+
+  /** Singurul loc în care o melodie începe. */
+  #start(song) {
+    song.status = 'playing';
+    song.playedAt = Date.now();
+    this.room.paused = false;
+    if (!song.notified) this.#notify(song, 'now');
+    this.#lockNext();
+    this.#announce(song);
   }
 
   // ---- stare și timp real ----
@@ -437,9 +503,10 @@ export class Room extends DurableObject {
       cfg: r.cfg,
       paused: r.paused === true,
       search: Boolean(this.env.YT_API_KEY),
-      me: me ? { name: me.name, blocked: me.blocked } : null,
+      me: me ? { name: me.name, blocked: me.blocked, all: me.all === true } : null,
       host,
       ...(host && {
+        lyrics: (playing && r.lyrics?.[playing.vid]) ?? null,
         smsOk: r.smsOk,
         members: Object.values(r.members).map((m) => ({ id: m.id, name: m.name, blocked: m.blocked })),
       }),

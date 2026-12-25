@@ -20,6 +20,13 @@
 
   <section id="start" class="stiva" hidden>
     <h1>Karaoke Live</h1>
+    <form id="direct" class="panou stiva">
+      <h2>Pornește direct o melodie</h2>
+      <label>Link YouTube <input id="direct-l" type="text" inputmode="url" autocomplete="off" placeholder="https://youtu.be/…" required></label>
+      <label id="direct-pin-l" hidden>PIN de administrator <input id="direct-pin" type="password" autocomplete="off"></label>
+      <button class="tare">Pornește acum</button>
+      <p id="direct-e" class="eroare" role="alert"></p>
+    </form>
     <p id="mesaj" class="eroare" role="alert"></p>
     <div id="ca-gazda" class="panou stiva" hidden>
       <h2 id="ca-gazda-t"></h2>
@@ -70,7 +77,9 @@
     </div>
     <div id="urmezi" class="panou urmezi" role="status" hidden><h2>Urmezi tu!</h2><p id="urmezi-t"></p></div>
     <div class="panou acum"><span class="stins">Se cântă acum</span><strong id="acum-t"></strong><span id="acum-c" class="stins"></span></div>
-    <button id="notif" hidden>Anunță-mă când îmi vine rândul</button>
+    <p id="locul" class="bine" role="status" hidden></p>
+    <button id="notif" hidden>Trimite-mi ce melodie urmează</button>
+    <label id="notif-toate" class="bifa" hidden><input id="notif-all" type="checkbox"><span>Mesaj la fiecare melodie: ce se cântă și ordinea următoarelor. Fără bifă, primești mesaj doar la rândul tău.</span></label>
     <p id="notif-e" class="stins" role="status" hidden></p>
 
     <div id="adauga" class="panou stiva"></div>

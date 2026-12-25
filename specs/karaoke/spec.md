@@ -18,6 +18,9 @@ Documentul complet: https://claude.ai/artifact/G9sdgRq2UNnw7kF3VhFUWt
 | FR-013 | Mai multe melodii odată: linkuri, căutare, „Ale mele” | api, ui |
 | FR-014 | Panou de gazdă pe telefon și calculator: pauză, următoarea, ordine, adăugare pentru altcineva | api, ui |
 | FR-015 | Funcționează și când WebSocket-ul este blocat | ui |
+| FR-016 | Un singur link pornește melodia imediat; coada rămâne | api, ui |
+| FR-017 | Cine cere primește la fiecare melodie ce se cântă și ordinea următoarelor | unit, api |
+| FR-018 | Versuri sincronizate sub player când videoclipul nu le are, cu reglaj de decalaj | unit, api, ui |
 | FR-012 | Conturi separate pentru localuri | amânat, vezi licențele |
 
 ## Decizii

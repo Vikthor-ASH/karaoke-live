@@ -98,6 +98,25 @@ export function hostSession() {
   return m ? { code: m[1], token: m[2] } : store.get('gazda');
 }
 
+/**
+ * Pornește o melodie dintr-un singur link: folosește camera administrată aici sau face una nouă.
+ * Întoarce adresa ecranului pe care pornește.
+ */
+export async function quickStart(url, pin) {
+  let g = store.get('gazda');
+  if (g) {
+    const s = await api(`rooms/${g.code}/state`, {}, g.token).catch((e) => { if (e.status === 404) return null; throw e; });
+    if (!s?.host) g = null;
+  }
+  if (!g) {
+    const r = await api('rooms', { name: '', pin });
+    g = { code: r.code, token: r.hostToken };
+    store.set('gazda', g);
+  }
+  await api(`rooms/${g.code}/playnow`, { url }, g.token);
+  return '/ecran?acum=1';
+}
+
 /** Prima stare vine înainte ca serverul să recunoască gazda; dacă tot nu o recunoaște, cheia nu e bună. */
 export function hostOnly(render, conn, lost) {
   let misses = 0;

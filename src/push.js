@@ -79,9 +79,9 @@ export async function vapidHeader(endpoint, vapid, subject) {
 }
 
 /** Întoarce 'sent', 'gone' (abonament expirat, de șters) sau 'failed'. */
-export async function sendPush(sub, message, vapid, subject) {
+export async function sendPush(sub, message, vapid, subject, via) {
   try {
-    const res = await fetch(sub.endpoint, {
+    const res = await fetch(via ?? sub.endpoint, {
       method: 'POST',
       headers: {
         authorization: await vapidHeader(sub.endpoint, vapid, subject),

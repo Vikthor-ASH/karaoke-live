@@ -25,6 +25,7 @@ function render(s) {
     el('div', { class: 'nr' }, String(x.n)),
     el('div', { class: 'ce' }, el('b', {}, x.title), el('span', { class: 'stins' }, `${x.by} · ${plural(x.votes, 'vot', 'voturi')}${x.status === 'next' ? ' · urmează' : ''}`),
       el('div', { class: 'rand' },
+        el('button', { class: 'mic', onclick: click('host', { type: 'play', n: x.n }) }, 'Pornește acum'),
         x.status !== 'next' && el('button', { class: 'mic', onclick: click('host', { type: 'next', n: x.n }) }, 'Pune următoarea'),
         el('button', { class: 'mic', onclick: click('remove', { n: x.n }) }, 'Scoate'))))));
   $('oameni').replaceChildren(...s.members.map((p) => el('li', { class: 'rand intins' }, el('span', {}, p.name),

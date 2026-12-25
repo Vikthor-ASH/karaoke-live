@@ -101,3 +101,67 @@ export function mergeCfg(cfg, patch) {
   }
   return out;
 }
+
+// ---- anunțuri ----
+
+/** Ce primesc cei care vor toate melodiile: ce se cântă și ordinea următoarelor. */
+export function announcement(playing, queue, name, max = 3) {
+  const next = queue.slice(0, max).map((s, i) => `${i + 1}. ${s.title} (${name(s.by)})`);
+  const more = queue.length - next.length;
+  return {
+    title: `Acum: ${playing.title} (${name(playing.by)})`,
+    body: next.length ? 'Urmează: ' + next.join(' · ') + (more > 0 ? ` · și încă ${more}` : '') : 'Coada e goală. Pune tu următoarea melodie.',
+  };
+}
+
+/** Cine cântă acum și cine urmează au deja mesajul lor. */
+export const audience = (members, skip) =>
+  Object.values(members).filter((m) => m.all && !m.blocked && m.push.length && !skip.includes(m.id));
+
+// ---- versuri ----
+
+const strip = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const words = (t) => strip(t).match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** „Artist - Piesă (Official Video) [HD]” → „Artist - Piesă” */
+export function cleanTitle(title) {
+  const noise = /\b(official|oficial|video|videoclip|audio|lyrics?|versuri|karaoke|instrumental|remaster(ed)?|visuali[sz]er|hd|hq|4k|clip|mv)\b/i;
+  const t = String(title ?? '')
+    .replace(/[([{][^)\]}]*[)\]}]/g, (m) => (noise.test(m) ? ' ' : m))
+    .replace(/\s[|•].*$/, ' ')
+    .replace(/\b(official|oficial)\s+(music\s+|lyrics?\s+)?(video|videoclip|audio|clip)\b/gi, ' ')
+    .replace(/\b(karaoke|lyrics?|versuri|cu versuri|hd|hq|4k)\b/gi, ' ')
+    .replace(/\b(feat|ft)\b\.?.*$/i, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s\-–—]+|[\s\-–—]+$/g, '');
+  return t || String(title ?? '').trim();
+}
+
+export function parseLrc(text) {
+  const out = [];
+  for (const line of String(text ?? '').split(/\r?\n/)) {
+    const marks = [...line.matchAll(/\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/g)];
+    const words = line.replace(/\[[^\]]*\]/g, '').replace(/<\d+:[\d.]+>/g, '').trim().slice(0, 200);
+    for (const m of marks) out.push({ t: Number(m[1]) * 60 + Number(m[2].replace(':', '.')), text: words });
+  }
+  return out.sort((a, b) => a.t - b.t).slice(0, 500);
+}
+
+/** Păstrează doar versurile care par ale acestei melodii; mai bine fără versuri decât cu versurile alteia. */
+export function rankLyrics(title, duration, results) {
+  const have = new Set(words(cleanTitle(title)));
+  const cover = (t) => { const w = words(t); return w.length ? w.filter((x) => have.has(x)).length / w.length : 0; };
+  return (Array.isArray(results) ? results : [])
+    .filter((r) => r?.syncedLyrics && !r.instrumental)
+    .map((r) => {
+      const track = cover(cleanTitle(r.trackName));
+      const artist = cover(r.artistName);
+      const gap = duration > 0 && r.duration > 0 ? Math.abs(duration - r.duration) : null;
+      return { r, ok: track >= 0.75 && (artist >= 0.5 || (gap !== null && gap <= 3)), score: track + artist - Math.min(gap ?? 10, 40) / 20 };
+    })
+    .filter((x) => x.ok)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 5)
+    .map(({ r }) => ({ id: r.id, track: String(r.trackName).slice(0, 100), artist: String(r.artistName).slice(0, 100), duration: r.duration ?? null, lines: parseLrc(r.syncedLyrics) }))
+    .filter((x) => x.lines.length > 2);
+}

@@ -1,4 +1,4 @@
-import { $, api, busy, el, live, plural, store } from './common.js';
+import { $, api, busy, el, live, plural, quickStart, store } from './common.js';
 import { mountAdder } from './adauga.js';
 
 const show = (id) => ['start', 'inscriere', 'camera', 'asteapta'].forEach((x) => ($(x).hidden = x !== id));
@@ -58,6 +58,11 @@ $('intra').onsubmit = (e) => {
   enter(c);
 };
 
+$('direct').onsubmit = (e) => {
+  e.preventDefault();
+  busy(e.submitter, $('direct-e'), async () => { location.href = await quickStart($('direct-l').value, $('direct-pin').value); });
+};
+
 $('creeaza').onsubmit = (e) => {
   e.preventDefault();
   busy(e.submitter, $('creeaza-e'), async () => {
@@ -100,6 +105,10 @@ function render(s) {
   $('acum-t').textContent = s.playing?.title ?? 'Încă nimic';
   $('acum-c').textContent = s.playing ? (s.playing.mine ? 'Tu cânți!' : s.playing.by) : 'Gazda pornește de pe ecranul mare.';
   const next = s.queue.find((x) => x.status === 'next');
+  const place = s.queue.findIndex((x) => x.mine) + 1;
+  $('locul').hidden = !place || Boolean(next?.mine);
+  $('locul').textContent = place === 1 ? 'Ești primul la rând.' : `Ești al ${place}-lea la rând.`;
+  if (document.activeElement !== $('notif-all')) $('notif-all').checked = s.me.all;
   $('urmezi').hidden = !next?.mine;
   $('urmezi-t').textContent = next?.title ?? '';
   $('coada-t').textContent = s.queue.length ? `Urmează ${plural(s.queue.length, 'melodie', 'melodii')}` : 'Urmează';
@@ -107,15 +116,15 @@ function render(s) {
   $('sms-info').hidden = !s.smsNumber;
   $('sms-info').textContent = `Poți vota și prin SMS la ${s.smsNumber}: scrie VOT și numărul melodiei. ACUM îți spune ce se cântă.`;
   $('regula').textContent = `Contează voturile și așteptarea (1 punct la ${plural(s.cfg.waitMinutes, 'minut', 'minute')}). Cine a cântat recent coboară ${plural(s.cfg.recentPenalty, 'punct', 'puncte')}.`;
-  $('coada').replaceChildren(...s.queue.map((x) => ticket(x, s.me.blocked)));
+  $('coada').replaceChildren(...s.queue.map((x, i) => ticket(x, s.me.blocked, i + 1)));
   if (adderFor !== code + token) { adderFor = code + token; adder = mountAdder($('adauga'), { code, token, onDone: () => conn.refresh() }); }
   adder.update(s);
   if (shared) { adder.prefill(shared); shared = ''; }
   offerPush();
 }
 
-function ticket(x, blocked) {
-  const info = [x.mine ? 'Tu' : x.by, x.status === 'next' ? 'urmează sigur' : plural(x.score, 'punct', 'puncte'), x.recent && x.status !== 'next' && 'a cântat recent'];
+function ticket(x, blocked, place) {
+  const info = [`Locul ${place}`, x.mine ? 'Tu' : x.by, x.status === 'next' ? 'urmează sigur' : plural(x.score, 'punct', 'puncte'), x.recent && x.status !== 'next' && 'a cântat recent'];
   const act = (path, body) => (e) => busy(e.currentTarget, $('coada-e'), async () => { await api(`rooms/${code}/${path}`, body, token); conn.refresh(); });
   return el('li', { class: 'bon' + (x.status === 'next' ? ' fix' : '') },
     el('div', { class: 'nr' }, String(x.n)),
@@ -146,21 +155,27 @@ async function offerPush() {
   if (Notification.permission === 'granted') return subscribe().catch(() => { $('notif').hidden = false; });
   if (Notification.permission === 'default') $('notif').hidden = false;
 }
-async function subscribe() {
+async function subscribe(all) {
   const reg = await navigator.serviceWorker.ready;
   const key = Uint8Array.from(atob(cfg.pushKey.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
   const old = await reg.pushManager.getSubscription();
   const same = old && btoa(String.fromCharCode(...new Uint8Array(old.options.applicationServerKey ?? []))) === btoa(String.fromCharCode(...key));
   if (old && !same) await old.unsubscribe();
   const sub = same ? old : await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-  await api(`rooms/${code}/push`, { subscription: sub.toJSON() }, token);
+  await api(`rooms/${code}/push`, { subscription: sub.toJSON(), all }, token);
   $('notif').hidden = true;
-  note('Primești notificare când îți vine rândul.');
+  $('notif-toate').hidden = false;
+  note('');
 }
 $('notif').onclick = (e) => busy(e.currentTarget, null, async () => {
   if ((await Notification.requestPermission()) !== 'granted') return note('Notificările sunt oprite din setările telefonului.');
-  await subscribe().catch(() => { throw new Error('Notificările nu au putut fi pornite. Încearcă din nou.'); });
+  await subscribe(true).catch(() => { throw new Error('Notificările nu au putut fi pornite. Încearcă din nou.'); });
 });
+
+$('notif-all').onchange = async (e) => {
+  const all = e.target.checked;
+  try { await api(`rooms/${code}/push`, { all }, token); } catch (x) { e.target.checked = !all; note(x.message); }
+};
 
 // ---- pornire ----
 navigator.serviceWorker?.register('/sw.js').catch(() => {});
@@ -170,5 +185,6 @@ const first = cleanCode(q.get('c')) ?? (q.has('start') ? null : cleanCode(store.
 api('config').then((c) => {
   cfg = c;
   $('pin-l').hidden = !c.pin;
+  $('direct-pin-l').hidden = !c.pin || Boolean(store.get('gazda'));
   first ? enter(first) : start();
 }).catch((e) => start(e.message));

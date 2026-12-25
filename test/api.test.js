@@ -14,6 +14,7 @@ const url = (i) => `https://youtu.be/${VID(i)}`;
 const smsOut = [];
 let smsDown = false;
 let searches = 0;
+let pushes = 0;
 let fake;
 const procs = [];
 
@@ -25,6 +26,12 @@ before(async () => {
       if (v === VID(401)) return res.writeHead(401).end();
       if (v === VID(404)) return res.writeHead(404).end();
       return res.end(JSON.stringify({ title: 'Titlu ' + v }));
+    }
+    if (u.pathname === '/lyr/search')
+      return res.end(JSON.stringify([{ id: 9, trackName: 'Titlu ' + VID(1), artistName: 'Titlu', duration: 19, syncedLyrics: '[00:01.00]la\n[00:02.00]la la\n[00:03.00]la la la' }]));
+    if (u.pathname === '/push') {
+      pushes += 1;
+      return res.writeHead(201).end();
     }
     if (u.pathname === '/yt/search') {
       searches += 1;
@@ -41,7 +48,7 @@ before(async () => {
   await new Promise((r) => fake.once('listening', r));
   const f = `http://127.0.0.1:${fake.address().port}`;
   await Promise.all([
-    start(8801, { OEMBED: f + '/oembed' }),
+    start(8801, { OEMBED: f + '/oembed', LYRICS_API: f + '/lyr', PUSH_VIA: f + '/push' }),
     start(8802, { OEMBED: f + '/oembed', SMS_API: f + '/sms', SMS_USER: 'u', SMS_PASS: 'p', SMS_SIGNING_KEY: 'cheie', SMS_NUMBER: '0700000000', ADMIN_PIN: '4321', YT_API_KEY: 'k', YT_API: f + '/yt' }),
   ]);
 });
@@ -162,6 +169,60 @@ test('FR-014 gazda administrează: adaugă pentru altcineva, alege următoarea, 
   assert.equal(g.members, undefined);
   assert.equal((await A(r.p + 'search', { q: 'abba' })).status, 401);
   assert.equal((await A(r.p + 'search', { q: 'abba' }, ana)).status, 409, 'fără cheie, căutarea este oprită');
+});
+
+test('FR-016 un link pornește imediat, iar coada rămâne; doar gazda poate', async () => {
+  const r = await room();
+  const ana = await r.join('Ana');
+  await A(r.p + 'add', { url: `${url(1)} ${url(2)}` }, ana);
+  await r.host({ type: 'advance', from: null });
+  assert.equal((await A(r.p + 'playnow', { url: url(3) }, ana)).status, 403);
+  assert.equal((await A(r.p + 'playnow', { url: url(3) }, r.hostToken)).status, 201);
+  let s = await A(r.p + 'state', {}, r.hostToken);
+  assert.equal(s.playing.vid, VID(3));
+  assert.deepEqual(s.queue.map((x) => x.vid), [VID(2)]);
+  assert.equal((await A(r.p + 'playnow', { url: url(2) }, r.hostToken)).n, 2, 'o melodie din coadă nu se dublează');
+  s = await A(r.p + 'state', {}, r.hostToken);
+  assert.equal(s.playing.n, 2);
+  assert.equal(s.queue.length, 0);
+  assert.equal((await A(r.p + 'playnow', { url: url(404) }, r.hostToken)).status, 422);
+});
+
+test('FR-017 toți cei care au cerut primesc un anunț la fiecare melodie', async () => {
+  const r = await room();
+  const key = crypto.createECDH('prime256v1');
+  key.generateKeys();
+  const sub = (i) => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/' + i, keys: { p256dh: key.getPublicKey().toString('base64url'), auth: crypto.randomBytes(16).toString('base64url') } });
+  const [a, b, c] = [await r.join('A'), await r.join('B'), await r.join('C')];
+  await A(r.p + 'push', { subscription: sub(1), all: true }, a);
+  await A(r.p + 'push', { subscription: sub(2), all: true }, b);
+  await A(r.p + 'push', { subscription: sub(3), all: false }, c);
+  assert.equal((await A(r.p + 'state', {}, a)).me.all, true);
+  pushes = 0;
+  await A(r.p + 'playnow', { url: url(1) }, r.hostToken);
+  await until(() => pushes >= 2);
+  await new Promise((x) => setTimeout(x, 400));
+  assert.equal(pushes, 2);
+  await A(r.p + 'push', { all: false }, b);
+  pushes = 0;
+  await A(r.p + 'playnow', { url: url(2) }, r.hostToken);
+  await until(() => pushes >= 1);
+  await new Promise((x) => setTimeout(x, 400));
+  assert.equal(pushes, 1);
+});
+
+test('FR-018 versurile și reglajul lor sunt doar pentru gazdă', async () => {
+  const r = await room();
+  const ana = await r.join('Ana');
+  await A(r.p + 'playnow', { url: url(1) }, r.hostToken);
+  assert.equal((await A(r.p + 'lyrics', { n: 1, duration: 19 }, ana)).status, 403);
+  const l = await A(r.p + 'lyrics', { n: 1, duration: 19 }, r.hostToken);
+  assert.equal(l.items[0].id, 9);
+  assert.equal(l.items[0].lines.length, 3);
+  await r.host({ type: 'lyrics', vid: VID(1), id: 9, ms: 1500, on: true });
+  assert.deepEqual((await A(r.p + 'state', {}, r.hostToken)).lyrics, { id: 9, ms: 1500, on: true });
+  assert.equal((await A(r.p + 'state', {}, ana)).lyrics, undefined);
+  assert.equal((await r.host({ type: 'lyrics', vid: VID(1), ms: 1e9, on: true })).status, 400);
 });
 
 test('căutarea YouTube folosește memoria și decodează titlurile', async () => {

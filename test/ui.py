@@ -3,13 +3,15 @@ import http.server, json, os, signal, subprocess, sys, tempfile, threading, time
 from playwright.sync_api import sync_playwright
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp()
-TITLES = {'aaaaaaaaaaa': 'Dragostea din tei (Karaoke cu versuri)', 'bbbbbbbbbbb': 'Bohemian Rhapsody Karaoke', 'ccccccccccc': 'Vara nu dorm, versuri sincronizate', 'eeeeeeeeeee': 'Videoclip blocat'}
+TITLES = {'hhhhhhhhhhh': 'Formația Probă - Piesa Inventată (Official Video)', 'aaaaaaaaaaa': 'Dragostea din tei (Karaoke cu versuri)', 'bbbbbbbbbbb': 'Bohemian Rhapsody Karaoke', 'ccccccccccc': 'Vara nu dorm, versuri sincronizate', 'eeeeeeeeeee': 'Videoclip blocat'}
 sms = []
 class Fake(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def reply(self, o):
         self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(o).encode())
     def do_GET(self):
+        if self.path.startswith('/lyr/'):
+            return self.reply([{'id': 1, 'trackName': 'Piesa Inventată', 'artistName': 'Formația Probă', 'duration': 60, 'syncedLyrics': '[00:10.00]primul vers de probă\n[00:14.00]al doilea vers de probă\n[00:18.00]al treilea vers de probă'}])
         v = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)['url'][0].split('v=')[1]
         self.reply({'title': TITLES.get(v, v)})
     def do_POST(self):
@@ -18,11 +20,11 @@ srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Fake)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 F = f'http://127.0.0.1:{srv.server_port}'
 BASE = 'http://localhost:8811'
-v = dict(OEMBED=F + '/o', SMS_API=F, SMS_USER='u', SMS_PASS='p', SMS_SIGNING_KEY='k', SMS_NUMBER='0700 000 000', ADMIN_PIN='4321')
+v = dict(OEMBED=F + '/o', LYRICS_API=F + '/lyr', SMS_API=F, SMS_USER='u', SMS_PASS='p', SMS_SIGNING_KEY='k', SMS_NUMBER='0700 000 000', ADMIN_PIN='4321')
 proc = subprocess.Popen(['npx', 'wrangler', 'dev', '--port', '8811', '--inspector-port', '8911', '--persist-to', tempfile.mkdtemp()] + [x for k, w in v.items() for x in ('--var', f'{k}:{w}')],
                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, env={**os.environ, 'CI': '1', 'WRANGLER_SEND_METRICS': 'false'})
-YT = '''window.YT={PlayerState:{ENDED:0},Player:class{constructor(i,o){this.o=o;window.fake=this;this.log=[];setTimeout(()=>o.events.onReady(),20)}
-loadVideoById(v){this.log.push(v);if(v==='eeeeeeeeeee')setTimeout(()=>this.o.events.onError({data:150}),50)}stopVideo(){}pauseVideo(){this.log.push('pauza')}playVideo(){this.log.push('continua')}end(){this.o.events.onStateChange({data:0})}}};onYouTubeIframeAPIReady();'''
+YT = '''window.YT={PlayerState:{ENDED:0,PLAYING:1},Player:class{constructor(i,o){this.o=o;window.fake=this;this.log=[];setTimeout(()=>o.events.onReady(),20)}
+getPlayerState(){return this.st??-1}getDuration(){return 60}getCurrentTime(){return this.t??0}loadModule(){}loadVideoById(v){this.log.push(v);this.t=0;setTimeout(()=>{this.st=1;this.o.events.onStateChange({data:1})},30);if(v==='eeeeeeeeeee')setTimeout(()=>this.o.events.onError({data:150}),50)}stopVideo(){}pauseVideo(){this.log.push('pauza')}playVideo(){this.log.push('continua')}end(){this.o.events.onStateChange({data:0})}}};onYouTubeIframeAPIReady();'''
 try:
     for _ in range(120):
         try: urllib.request.urlopen(BASE + '/api/health'); break
@@ -48,6 +50,17 @@ try:
                 if pg.evaluate(js): return
                 pg.wait_for_timeout(100)
             raise AssertionError(js)
+        # pornire directă dintr-un singur link, cu versuri sincronizate sub player
+        d = page(1366, 768); d.goto(BASE); d.fill('#direct-l', 'https://youtu.be/hhhhhhhhhhh'); d.fill('#direct-pin', '4321'); d.click('#direct button')
+        d.wait_for_url('**/ecran'); until(d, "window.fake?.log.at(-1)==='hhhhhhhhhhh'"); d.wait_for_selector('#versuri:visible')
+        assert d.inner_text('#v-acum').startswith('♪')
+        d.evaluate('fake.t=12'); until(d, "document.querySelector('#v-acum').textContent==='primul vers de probă'")
+        assert 45 < d.evaluate("parseFloat(document.querySelector('#v-acum').style.getPropertyValue('--cat'))") < 55
+        d.screenshot(path=f'{OUT}/8-versuri.png')
+        d.evaluate('fake.t=20'); d.click('#v-prim'); until(d, "document.querySelector('#v-acum').textContent==='primul vers de probă'"); assert '+10' in d.inner_text('#v-decalaj')
+        a, c = d.locator('.video').bounding_box(), d.locator('#versuri').bounding_box(); assert c['y'] >= a['y'] + a['height'], 'versurile acoperă playerul'
+        d.fill('#direct-l', 'https://youtu.be/bbbbbbbbbbb'); d.click('#direct button'); until(d, "window.fake.log.at(-1)==='bbbbbbbbbbb'"); d.wait_for_selector('#versuri', state='hidden')
+        d.close()
         def phone(name, num):
             pg = page(390, 844, is_mobile=True, has_touch=True)
             pg.goto(f'{BASE}/?c={code}'); pg.fill('#nume', name); pg.fill('#telefon', num); pg.check('#acord')
